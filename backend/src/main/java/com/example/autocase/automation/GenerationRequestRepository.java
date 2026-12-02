@@ -10,4 +10,6 @@ import java.util.UUID;
 public interface GenerationRequestRepository extends JpaRepository<GenerationRequest, UUID> {
     List<GenerationRequest> findAllByOrderByCreatedAtDesc();
     List<GenerationRequest> findTop5ByOrderByCreatedAtDesc();
+    List<GenerationRequest> findByUserIdOrderByCreatedAtDesc(UUID userId);
+    long countByUserId(UUID userId);
 }

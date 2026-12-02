@@ -1,8 +1,10 @@
 package com.example.autocase.auth;
 
+import com.example.autocase.integration.IntegrationProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -12,8 +14,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
@@ -30,11 +30,10 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtCookieAuthenticationFilter jwtCookieAuthenticationFilter;
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
-    }
+    private final AccountAccessFilter accountAccessFilter;
+    private final IntegrationProperties integrationProperties;
+    @Lazy
+    private final OidcLoginSuccessHandler oidcLoginSuccessHandler;
 
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration authConfig) throws Exception {
@@ -46,7 +45,15 @@ public class SecurityConfig {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
-                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Allow AutoCase UI to embed the Playwright recorder proxy iframe
+                .headers(headers -> headers
+                        .frameOptions(frame -> frame.sameOrigin())
+                )
+                .sessionManagement(session -> session.sessionCreationPolicy(
+                        oauthEnabled()
+                                ? SessionCreationPolicy.IF_REQUIRED
+                                : SessionCreationPolicy.STATELESS
+                ))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
                 )
@@ -54,11 +61,31 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers("/api/public/**", "/error").permitAll()
+                        .requestMatchers("/api/webhooks/**").permitAll()
+                        .requestMatchers("/oauth2/**", "/login/oauth2/**").permitAll()
+                        // Recorder iframe subresources (css/js/images) may not send cookies consistently
+                        .requestMatchers("/api/playwright/proxy", "/api/playwright/recorder.js").permitAll()
+                        .requestMatchers("/api/integrations/status").authenticated()
                         .anyRequest().authenticated()
                 )
-                .addFilterBefore(jwtCookieAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtCookieAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(accountAccessFilter, JwtCookieAuthenticationFilter.class);
+
+        if (oauthEnabled()) {
+            http.oauth2Login(oauth -> oauth
+                    .successHandler(oidcLoginSuccessHandler)
+                    .failureUrl("http://localhost:5173/?oauth=error")
+            );
+        }
 
         return http.build();
+    }
+
+    private boolean oauthEnabled() {
+        return integrationProperties.getSso().isLive()
+                || integrationProperties.getGithub().isOauthLive()
+                || integrationProperties.getGitlab().isOauthLive()
+                || integrationProperties.getJira().isOauthLive();
     }
 
     @Bean

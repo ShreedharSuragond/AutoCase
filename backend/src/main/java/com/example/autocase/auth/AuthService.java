@@ -39,13 +39,9 @@ public class AuthService {
             throw new IllegalArgumentException("An account with email " + request.getEmail() + " already exists");
         }
 
-        String roleName = request.getRole() != null && !request.getRole().isBlank()
-                ? request.getRole()
-                : "ROLE_DEVELOPER_QA";
-
-        Role assignedRole = roleRepository.findByName(roleName)
-                .orElseGet(() -> roleRepository.findByName("ROLE_DEVELOPER_QA")
-                        .orElseThrow(() -> new IllegalStateException("Default role not initialized")));
+        // Never trust a client-supplied role — new accounts always get the default QA role.
+        Role assignedRole = roleRepository.findByName("ROLE_DEVELOPER_QA")
+                .orElseThrow(() -> new IllegalStateException("Default role not initialized"));
 
         User user = User.builder()
                 .email(request.getEmail().trim().toLowerCase())

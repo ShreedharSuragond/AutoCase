@@ -9,4 +9,5 @@ import java.util.UUID;
 @Repository
 public interface GitDeliveryRepository extends JpaRepository<GitDelivery, UUID> {
     Optional<GitDelivery> findFirstByGenerationRequestIdOrderByDeliveredAtDesc(UUID requestId);
+    long countByGenerationRequestUserIdAndStatusIgnoreCase(UUID userId, String status);
 }

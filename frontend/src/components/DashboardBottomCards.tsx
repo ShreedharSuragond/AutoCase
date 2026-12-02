@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FolderKanban,
   Code2,
@@ -10,6 +10,7 @@ import {
   PlayCircle,
 } from 'lucide-react';
 import type { DashboardStats, RecentProject } from '../types';
+import { PaginationBar, paginateSlice } from './PaginationBar';
 
 interface DashboardBottomCardsProps {
   stats: DashboardStats;
@@ -18,12 +19,29 @@ interface DashboardBottomCardsProps {
   onViewAllActivity?: () => void;
 }
 
+const PROJECTS_PAGE_SIZE = 4;
+const ACTIVITY_PAGE_SIZE = 5;
+
 export const DashboardBottomCards: React.FC<DashboardBottomCardsProps> = ({
   stats,
   onOpenProject,
   onViewAllProjects,
   onViewAllActivity,
 }) => {
+  const [projectPage, setProjectPage] = useState(1);
+  const [activityPage, setActivityPage] = useState(1);
+
+  useEffect(() => {
+    setProjectPage(1);
+  }, [stats.recentProjects.length]);
+
+  useEffect(() => {
+    setActivityPage(1);
+  }, [stats.recentActivities.length]);
+
+  const pagedProjects = paginateSlice(stats.recentProjects, projectPage, PROJECTS_PAGE_SIZE);
+  const pagedActivities = paginateSlice(stats.recentActivities, activityPage, ACTIVITY_PAGE_SIZE);
+
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
       case 'Completed':
@@ -69,9 +87,8 @@ export const DashboardBottomCards: React.FC<DashboardBottomCardsProps> = ({
 
   return (
     <div className="dashboard-bottom-grid">
-      {/* 1. Quick Stats Column */}
       <div className="dashboard-card quick-stats-card">
-        <h3 className="card-title">Quick Stats</h3>
+        <h3 className="card-title">Workspace summary</h3>
         <div className="stats-2x2-grid">
           <div className="stat-tile">
             <div className="stat-tile-left">
@@ -99,7 +116,7 @@ export const DashboardBottomCards: React.FC<DashboardBottomCardsProps> = ({
             </div>
             <div className="stat-tile-right">
               <span className="stat-number">{stats.successfulRuns}</span>
-              <span className="stat-label">Successful</span>
+              <span className="stat-label">Successful runs</span>
             </div>
           </div>
 
@@ -115,71 +132,98 @@ export const DashboardBottomCards: React.FC<DashboardBottomCardsProps> = ({
         </div>
       </div>
 
-      {/* 2. Recent Projects Column */}
       <div className="dashboard-card recent-projects-card">
         <div className="card-header-flex">
-          <h3 className="card-title">Recent Projects</h3>
+          <h3 className="card-title">Recent projects</h3>
           <button className="card-header-action" onClick={onViewAllProjects}>
-            View All
+            View all
           </button>
         </div>
 
         <div className="projects-list">
-          {stats.recentProjects.map((project, idx) => (
-            <div
-              key={idx}
-              className="project-row-item"
-              onClick={() => onOpenProject && onOpenProject(project)}
-            >
-              <div className="project-row-left">
-                <div className="project-folder-icon">
-                  <Folder size={18} />
-                </div>
-                <div className="project-details">
-                  <span className="project-name">{project.name}</span>
-                  <div className="project-meta">
-                    <span className="project-ticket">{project.ticketKey}</span>
-                    <span className="project-dot">•</span>
-                    <span className="project-time">Updated {project.timeAgo}</span>
+          {stats.recentProjects.length === 0 ? (
+            <div className="empty-state-inline">
+              <p>No recent activity yet. Create your first automation to see projects here.</p>
+              <button className="btn-primary-sm" onClick={onViewAllProjects}>
+                Open Projects
+              </button>
+            </div>
+          ) : (
+            pagedProjects.map((project, idx) => (
+              <div
+                key={project.id || `${project.ticketKey}-${idx}`}
+                className="project-row-item"
+                onClick={() => onOpenProject && onOpenProject(project)}
+              >
+                <div className="project-row-left">
+                  <div className="project-folder-icon">
+                    <Folder size={18} />
+                  </div>
+                  <div className="project-details">
+                    <span className="project-name">{project.name}</span>
+                    <div className="project-meta">
+                      <span className="project-ticket">{project.ticketKey}</span>
+                      <span className="project-dot">•</span>
+                      <span className="project-time">Updated {project.timeAgo}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <span className={`status-pill ${getStatusBadgeClass(project.status)}`}>
-                {project.status}
-              </span>
-            </div>
-          ))}
+                <span className={`status-pill ${getStatusBadgeClass(project.status)}`}>
+                  {project.status}
+                </span>
+              </div>
+            ))
+          )}
         </div>
+        <PaginationBar
+          page={projectPage}
+          pageSize={PROJECTS_PAGE_SIZE}
+          total={stats.recentProjects.length}
+          onPageChange={setProjectPage}
+          label="projects"
+        />
       </div>
 
-      {/* 3. Recent Activity Column */}
       <div className="dashboard-card recent-activity-card">
         <div className="card-header-flex">
-          <h3 className="card-title">Recent Activity</h3>
+          <h3 className="card-title">Recent activity</h3>
           <button className="card-header-action" onClick={onViewAllActivity}>
-            View All
+            View all
           </button>
         </div>
 
         <div className="activity-timeline">
-          {stats.recentActivities.map((act, idx) => (
-            <div key={idx} className="activity-timeline-item">
-              <div className="activity-timeline-left">
-                {getActivityIcon(act.iconType)}
-                {idx < stats.recentActivities.length - 1 && <div className="activity-line"></div>}
-              </div>
-              <div className="activity-timeline-content">
-                <span className="activity-title">{act.title}</span>
-                <div className="activity-meta">
-                  <span className="activity-ticket">{act.ticketKey}</span>
-                  <span className="activity-dot">•</span>
-                  <span className="activity-time">{act.timeAgo}</span>
+          {stats.recentActivities.length === 0 ? (
+            <div className="empty-state-inline">
+              <p>No activity yet. Pipeline events will appear here from PostgreSQL audit logs.</p>
+            </div>
+          ) : (
+            pagedActivities.map((act, idx) => (
+              <div key={`${act.ticketKey}-${act.title}-${idx}`} className="activity-timeline-item">
+                <div className="activity-timeline-left">
+                  {getActivityIcon(act.iconType)}
+                  {idx < pagedActivities.length - 1 && <div className="activity-line"></div>}
+                </div>
+                <div className="activity-timeline-content">
+                  <span className="activity-title">{act.title}</span>
+                  <div className="activity-meta">
+                    <span className="activity-ticket">{act.ticketKey}</span>
+                    <span className="activity-dot">•</span>
+                    <span className="activity-time">{act.timeAgo}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
+        <PaginationBar
+          page={activityPage}
+          pageSize={ACTIVITY_PAGE_SIZE}
+          total={stats.recentActivities.length}
+          onPageChange={setActivityPage}
+          label="events"
+        />
       </div>
     </div>
   );

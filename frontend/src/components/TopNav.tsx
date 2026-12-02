@@ -1,15 +1,29 @@
 import React, { useState } from 'react';
-import { Search, Bell, HelpCircle, LogOut, LogIn, User as UserIcon } from 'lucide-react';
+import { Search, Bell, HelpCircle, LogOut, LogIn, User as UserIcon, Home } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 interface TopNavProps {
   onToggleNotifications: () => void;
   unreadNotificationsCount: number;
+  onToggleSidebar?: () => void;
+  onOpenHelp?: () => void;
+  onGoHome?: () => void;
+  showHomeButton?: boolean;
+  searchQuery?: string;
+  onSearchChange?: (value: string) => void;
+  aiLive?: boolean;
 }
 
 export const TopNav: React.FC<TopNavProps> = ({
   onToggleNotifications,
   unreadNotificationsCount,
+  onToggleSidebar,
+  onOpenHelp,
+  onGoHome,
+  showHomeButton = false,
+  searchQuery = '',
+  onSearchChange,
+  aiLive = false,
 }) => {
   const { user, openAuthModal, logout } = useAuth();
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -26,16 +40,44 @@ export const TopNav: React.FC<TopNavProps> = ({
 
   return (
     <header className="app-topnav">
+      <button
+        className="icon-btn mobile-menu-btn"
+        onClick={onToggleSidebar}
+        aria-label="Toggle sidebar"
+        type="button"
+        title="Toggle sidebar"
+      >
+        <span className="hamburger-lines" />
+      </button>
+
+      {showHomeButton && (
+        <button
+          type="button"
+          className="topnav-home-btn"
+          onClick={onGoHome}
+          aria-label="Back to Home"
+          title="Back to Home"
+        >
+          <Home size={16} />
+          <span>Home</span>
+        </button>
+      )}
+
       <div className="search-bar-container">
         <Search size={16} className="search-icon" />
         <input
           type="text"
-          placeholder="Search projects, tickets, or automations..."
+          placeholder="Search projects, tickets, or automations…"
           className="search-input"
+          value={searchQuery}
+          onChange={(e) => onSearchChange?.(e.target.value)}
         />
       </div>
 
       <div className="topnav-actions">
+        <span className={`ai-status-pill ${aiLive ? 'live' : 'stub'}`}>
+          AI {aiLive ? 'Live' : 'Local'}
+        </span>
         <button
           className="icon-btn notification-btn"
           onClick={onToggleNotifications}
@@ -47,7 +89,13 @@ export const TopNav: React.FC<TopNavProps> = ({
           )}
         </button>
 
-        <button className="icon-btn help-btn" aria-label="Help">
+        <button
+          className="icon-btn help-btn"
+          aria-label="How AutoCase works"
+          title="How AutoCase works"
+          type="button"
+          onClick={onOpenHelp}
+        >
           <HelpCircle size={18} />
         </button>
 

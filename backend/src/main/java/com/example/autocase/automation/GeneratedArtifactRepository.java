@@ -9,4 +9,5 @@ import java.util.UUID;
 @Repository
 public interface GeneratedArtifactRepository extends JpaRepository<GeneratedArtifact, UUID> {
     List<GeneratedArtifact> findByGenerationRequestId(UUID requestId);
+    long countByGenerationRequestUserId(UUID userId);
 }

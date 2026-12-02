@@ -7,8 +7,12 @@ interface AuthContextType {
   isAuthModalOpen: boolean;
   openAuthModal: () => void;
   closeAuthModal: () => void;
-  login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
-  register: (fullName: string, email: string, password: string, team?: string) => Promise<{ success: boolean; message?: string }>;
+  requestOtp: (email: string, fullName?: string, password?: string) => Promise<{
+    success: boolean;
+    message?: string;
+    emailSent?: boolean;
+  }>;
+  verifyOtp: (email: string, code: string) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -42,45 +46,73 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshUser();
   }, []);
 
-  const login = async (email: string, password: string) => {
+  const parseJsonSafe = async (res: Response) => {
+    const text = await res.text();
+    if (!text) return null;
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setUser(data.data);
-        setIsAuthModalOpen(false);
-        return { success: true };
-      } else {
-        return { success: false, message: data.message || 'Invalid email or password' };
-      }
-    } catch (err: unknown) {
-      return { success: false, message: err instanceof Error ? err.message : 'Network error during login' };
+      return JSON.parse(text);
+    } catch {
+      return null;
     }
   };
 
-  const register = async (fullName: string, email: string, password: string, team?: string) => {
+  const requestOtp = async (email: string, fullName?: string, password?: string) => {
     try {
-      const res = await fetch('/api/auth/register', {
+      const res = await fetch('/api/auth/otp/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ fullName, email, password, team }),
+        body: JSON.stringify({ email, fullName, password }),
       });
-      const data = await res.json();
+      const data = await parseJsonSafe(res);
+      if (!data) {
+        return {
+          success: false,
+          message: 'Cannot reach the backend. Make sure it is running on port 8080.',
+        };
+      }
+      if (res.ok && data.success) {
+        return {
+          success: true,
+          message: data.data?.message || data.message,
+          emailSent: Boolean(data.data?.emailSent),
+        };
+      }
+      return { success: false, message: data.message || 'Could not send verification code' };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Network error requesting code',
+      };
+    }
+  };
+
+  const verifyOtp = async (email: string, code: string) => {
+    try {
+      const res = await fetch('/api/auth/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email, code }),
+      });
+      const data = await parseJsonSafe(res);
+      if (!data) {
+        return {
+          success: false,
+          message: 'Cannot reach the backend. Make sure it is running on port 8080.',
+        };
+      }
       if (res.ok && data.success) {
         setUser(data.data);
         setIsAuthModalOpen(false);
         return { success: true };
-      } else {
-        return { success: false, message: data.message || 'Registration failed' };
       }
+      return { success: false, message: data.message || 'Invalid verification code' };
     } catch (err: unknown) {
-      return { success: false, message: err instanceof Error ? err.message : 'Network error during registration' };
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Network error verifying code',
+      };
     }
   };
 
@@ -105,8 +137,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthModalOpen,
         openAuthModal: () => setIsAuthModalOpen(true),
         closeAuthModal: () => setIsAuthModalOpen(false),
-        login,
-        register,
+        requestOtp,
+        verifyOtp,
         logout,
         refreshUser,
       }}

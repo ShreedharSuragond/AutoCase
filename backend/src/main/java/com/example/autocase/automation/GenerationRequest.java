@@ -59,6 +59,21 @@ public class GenerationRequest {
     @Column(length = 255)
     private String targetFolder;
 
+    /** Application repo A (analyzed). */
+    @Column(length = 255)
+    private String sourceRepo;
+
+    @Column(length = 80)
+    private String sourceCommitSha;
+
+    @Column(length = 300)
+    private String sourceCommitMessage;
+
+    /** MANUAL | COMMIT_WEBHOOK | COMMIT_MANUAL */
+    @Column(length = 40)
+    @Builder.Default
+    private String triggerType = "MANUAL";
+
     @Column(columnDefinition = "TEXT")
     private String requirementSummary;
 

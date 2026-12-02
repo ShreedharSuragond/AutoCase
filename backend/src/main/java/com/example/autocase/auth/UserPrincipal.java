@@ -82,6 +82,9 @@ public class UserPrincipal implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return "ACTIVE".equalsIgnoreCase(status);
+        // ACTIVE can use the app; PENDING/DENIED keep a session to see the waiting / denied screen.
+        return status != null
+                && !"INACTIVE".equalsIgnoreCase(status)
+                && !"LOCKED".equalsIgnoreCase(status);
     }
 }

@@ -10,4 +10,6 @@ import java.util.UUID;
 public interface TestScenarioRepository extends JpaRepository<TestScenario, UUID> {
     List<TestScenario> findByGenerationRequestIdOrderByOrderIndexAsc(UUID requestId);
     long countByStatusIgnoreCase(String status);
+    long countByGenerationRequestUserId(UUID userId);
+    long countByGenerationRequestUserIdAndStatusIgnoreCase(UUID userId, String status);
 }

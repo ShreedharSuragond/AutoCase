@@ -4,8 +4,10 @@ import {
   Image,
   Video,
   FileCheck2,
-  Code,
+  Braces,
   Plus,
+  Ticket,
+  GitBranch,
 } from 'lucide-react';
 
 interface InstructionSourceSelectorProps {
@@ -14,78 +16,99 @@ interface InstructionSourceSelectorProps {
   onCreateAutomation: () => void;
 }
 
+const sources = [
+  {
+    id: 'jira',
+    label: 'Jira Ticket',
+    hint: 'User story or ticket',
+    icon: Ticket,
+    tone: 'jira',
+  },
+  {
+    id: 'gitlab',
+    label: 'GitLab Issue',
+    hint: 'Issue description',
+    icon: GitBranch,
+    tone: 'gitlab',
+  },
+  {
+    id: 'manual',
+    label: 'Written requirement',
+    hint: 'Type your notes',
+    icon: FileText,
+    tone: 'slate',
+  },
+  {
+    id: 'screenshot',
+    label: 'Screenshot',
+    hint: 'UI image',
+    icon: Image,
+    tone: 'sky',
+  },
+  {
+    id: 'video',
+    label: 'Video recording',
+    hint: 'Recorded workflow',
+    icon: Video,
+    tone: 'rose',
+  },
+  {
+    id: 'existing-tests',
+    label: 'Existing test cases',
+    hint: 'CSV or spreadsheet',
+    icon: FileCheck2,
+    tone: 'teal',
+  },
+  {
+    id: 'api-doc',
+    label: 'API documentation',
+    hint: 'Endpoints / OpenAPI',
+    icon: Braces,
+    tone: 'navy',
+  },
+] as const;
+
 export const InstructionSourceSelector: React.FC<InstructionSourceSelectorProps> = ({
   selectedSources,
   onToggleSource,
   onCreateAutomation,
 }) => {
-  const sources = [
-    {
-      id: 'jira',
-      label: 'Jira Ticket',
-      icon: <span className="source-svg-icon text-jira">◆</span>,
-    },
-    {
-      id: 'gitlab',
-      label: 'GitLab Issue',
-      icon: <span className="source-svg-icon text-gitlab">🦊</span>,
-    },
-    {
-      id: 'manual',
-      label: 'Manual Requirement',
-      icon: <FileText size={20} className="text-purple" />,
-    },
-    {
-      id: 'screenshot',
-      label: 'Screenshot / Image',
-      icon: <Image size={20} className="text-purple" />,
-    },
-    {
-      id: 'video',
-      label: 'Video / Screen Recording',
-      icon: <Video size={20} className="text-purple" />,
-    },
-    {
-      id: 'existing-tests',
-      label: 'Existing Test Cases',
-      icon: <FileCheck2 size={20} className="text-teal" />,
-    },
-    {
-      id: 'api-doc',
-      label: 'API Documentation',
-      icon: <Code size={20} className="text-indigo" />,
-    },
-  ];
-
   return (
     <div className="instruction-section">
       <div className="section-header-flex">
         <div>
-          <h2 className="section-title">Get Started</h2>
+          <h2 className="section-title">Create new automated tests</h2>
           <p className="section-description">
-            Create automation using requirements from multiple sources.
+            Choose one or more sources for your requirements, then click Create Automation. Generated
+            tests are sent to your test repository after you review them.
           </p>
         </div>
         <button className="btn-create-automation-main" onClick={onCreateAutomation}>
-          <Plus size={18} />
+          <Plus size={18} strokeWidth={2.25} />
           <span>Create Automation</span>
         </button>
       </div>
 
       <div className="sources-container">
-        <label className="sources-label">Select Instruction Source (You can choose multiple)</label>
+        <label className="sources-label">Requirement sources</label>
         <div className="sources-grid">
           {sources.map((src) => {
             const isSelected = selectedSources.includes(src.id);
+            const Icon = src.icon;
             return (
               <button
                 key={src.id}
                 type="button"
-                className={`source-card ${isSelected ? 'selected' : ''}`}
+                className={`source-card tone-${src.tone} ${isSelected ? 'selected' : ''}`}
                 onClick={() => onToggleSource(src.id)}
+                aria-pressed={isSelected}
               >
-                <div className="source-card-icon">{src.icon}</div>
+                <span className={`source-icon-wrap tone-${src.tone}`}>
+                  <Icon size={18} strokeWidth={2} />
+                </span>
                 <span className="source-card-label">{src.label}</span>
+                <span className="source-card-hint">{src.hint}</span>
+                {isSelected && <span className="source-selected-dot" aria-hidden />}
               </button>
             );
           })}

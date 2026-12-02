@@ -1,45 +1,49 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { X, Lock, Mail, User as UserIcon, Shield, Sparkles, CheckCircle2 } from 'lucide-react';
+import { X, Mail, KeyRound, ArrowRight, ArrowLeft, Lock } from 'lucide-react';
 
+/** Same unified path as AuthPage: email + password → OTP (sign-in or create). */
 export const AuthModal: React.FC = () => {
-  const { isAuthModalOpen, closeAuthModal, login, register } = useAuth();
-  const [isRegister, setIsRegister] = useState(false);
-  const [fullName, setFullName] = useState('');
+  const { isAuthModalOpen, closeAuthModal, requestOtp, verifyOtp } = useAuth();
+  const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [team, setTeam] = useState('QA Automation Core');
+  const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!isAuthModalOpen) return null;
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfo(null);
+    if (password.trim().length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
     setSubmitting(true);
-
     try {
-      if (isRegister) {
-        const res = await register(fullName, email, password, team);
-        if (!res.success) setError(res.message || 'Registration failed');
-      } else {
-        const res = await login(email, password);
-        if (!res.success) setError(res.message || 'Invalid credentials');
+      const res = await requestOtp(email.trim(), undefined, password);
+      if (!res.success) {
+        setError(res.message || 'Could not send verification code');
+        return;
       }
+      setInfo(res.message || 'Verification code sent — check your inbox');
+      setStep('otp');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleQuickLogin = async (quickEmail: string, quickPass: string) => {
-    setEmail(quickEmail);
-    setPassword(quickPass);
+  const handleVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      const res = await login(quickEmail, quickPass);
-      if (!res.success) setError(res.message || 'Quick login failed');
+      const res = await verifyOtp(email.trim(), code.trim());
+      if (!res.success) setError(res.message || 'Invalid verification code');
     } finally {
       setSubmitting(false);
     }
@@ -53,14 +57,9 @@ export const AuthModal: React.FC = () => {
         </button>
 
         <div className="auth-header">
-          <div className="auth-logo-badge">
-            <Sparkles size={24} className="text-primary" />
-          </div>
-          <h2>{isRegister ? 'Create Your AutoCase Account' : 'Sign in to AutoCase AI'}</h2>
+          <h2>Continue with AutoCase</h2>
           <p className="auth-subtitle">
-            {isRegister
-              ? 'Join your QA engineering workspace with secure enterprise RBAC'
-              : 'Enter your credentials to access your projects and test automations'}
+            Email and password, then a one-time code. New accounts are created after verification.
           </p>
         </div>
 
@@ -69,115 +68,88 @@ export const AuthModal: React.FC = () => {
             <span>{error}</span>
           </div>
         )}
-
-        <form onSubmit={handleSubmit} className="auth-form">
-          {isRegister && (
-            <>
-              <div className="form-group">
-                <label>Full Name</label>
-                <div className="input-with-icon">
-                  <UserIcon size={18} className="input-icon" />
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Sarah Jenkins"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label>Engineering Team</label>
-                <div className="input-with-icon">
-                  <Shield size={18} className="input-icon" />
-                  <input
-                    type="text"
-                    placeholder="e.g. Core Healthcare QA"
-                    value={team}
-                    onChange={(e) => setTeam(e.target.value)}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          <div className="form-group">
-            <label>Work Email</label>
-            <div className="input-with-icon">
-              <Mail size={18} className="input-icon" />
-              <input
-                type="email"
-                required
-                placeholder="name@company.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
+        {info && !error && (
+          <div className="auth-info-alert">
+            <span>{info}</span>
           </div>
+        )}
 
-          <div className="form-group">
-            <label>Password</label>
-            <div className="input-with-icon">
-              <Lock size={18} className="input-icon" />
-              <input
-                type="password"
-                required
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+        {step === 'credentials' ? (
+          <form onSubmit={handleRequestCode} className="auth-form">
+            <div className="form-group">
+              <label>Email</label>
+              <div className="input-with-icon">
+                <Mail size={18} className="input-icon" />
+                <input
+                  type="email"
+                  required
+                  placeholder="you@gmail.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                />
+              </div>
             </div>
-          </div>
-
-          <button type="submit" className="btn-primary auth-submit-btn" disabled={submitting}>
-            {submitting ? 'Authenticating...' : isRegister ? 'Create Account & Sign In' : 'Sign In'}
-          </button>
-        </form>
-
-        <div className="auth-switch-mode">
-          <span>{isRegister ? 'Already have an account?' : "Don't have an account?"}</span>
-          <button
-            type="button"
-            className="btn-link"
-            onClick={() => {
-              setIsRegister(!isRegister);
-              setError(null);
-            }}
-          >
-            {isRegister ? 'Sign in instead' : 'Create an account'}
-          </button>
-        </div>
-
-        <div className="quick-login-divider">
-          <span>Quick Demo Access</span>
-        </div>
-
-        <div className="quick-login-buttons">
-          <button
-            type="button"
-            className="quick-login-btn"
-            onClick={() => handleQuickLogin('automation.user@autocase.ai', 'AutoCase@123')}
-          >
-            <CheckCircle2 size={16} className="text-success" />
-            <div>
-              <span className="quick-role">QA Engineer</span>
-              <span className="quick-email">automation.user@autocase.ai</span>
+            <div className="form-group">
+              <label>Password</label>
+              <div className="input-with-icon">
+                <Lock size={18} className="input-icon" />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  placeholder="At least 8 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                />
+              </div>
             </div>
-          </button>
-
-          <button
-            type="button"
-            className="quick-login-btn"
-            onClick={() => handleQuickLogin('admin@autocase.ai', 'Admin@123')}
-          >
-            <Shield size={16} className="text-primary" />
-            <div>
-              <span className="quick-role">Administrator</span>
-              <span className="quick-email">admin@autocase.ai</span>
+            <button type="submit" className="btn-primary auth-submit-btn" disabled={submitting}>
+              <span>{submitting ? 'Sending…' : 'Continue to verification'}</span>
+              <ArrowRight size={16} />
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerify} className="auth-form">
+            <p className="auth-otp-hint">
+              Enter the 6-digit code sent to <strong>{email}</strong>
+            </p>
+            <div className="form-group">
+              <label>Verification code</label>
+              <div className="input-with-icon">
+                <KeyRound size={18} className="input-icon" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  maxLength={8}
+                  placeholder="123456"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\s/g, ''))}
+                  autoComplete="one-time-code"
+                />
+              </div>
             </div>
-          </button>
-        </div>
+            <button type="submit" className="btn-primary auth-submit-btn" disabled={submitting}>
+              <span>{submitting ? 'Verifying…' : 'Verify & continue'}</span>
+              <ArrowRight size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn-secondary auth-submit-btn"
+              onClick={() => {
+                setStep('credentials');
+                setCode('');
+                setError(null);
+                setInfo(null);
+              }}
+            >
+              <ArrowLeft size={16} />
+              <span>Back</span>
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

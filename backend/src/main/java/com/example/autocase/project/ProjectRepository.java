@@ -11,4 +11,6 @@ import java.util.UUID;
 public interface ProjectRepository extends JpaRepository<Project, UUID> {
     Optional<Project> findByProjectKeyIgnoreCase(String key);
     List<Project> findAllByOrderByCreatedAtDesc();
+    Optional<Project> findFirstBySourceRepoUrlIgnoreCase(String sourceRepoUrl);
+    Optional<Project> findFirstBySourceGitlabProjectIdIgnoreCase(String sourceGitlabProjectId);
 }

@@ -1,5 +1,6 @@
 package com.example.autocase.notification;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -35,6 +36,7 @@ public class Notification {
 
     @Column(nullable = false)
     @Builder.Default
+    @JsonProperty("isRead")
     private boolean isRead = false;
 
     @Column(length = 255)

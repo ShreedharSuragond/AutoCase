@@ -1,43 +1,107 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Lock, Mail, User as UserIcon, Shield, Code2, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Mail, ArrowRight, KeyRound, ArrowLeft, Lock } from 'lucide-react';
+import { AutoCaseLogo } from './AutoCaseLogo';
 
+/**
+ * Single auth path for sign-in and new accounts:
+ * email + password → inbox OTP. Backend creates the user on first verify.
+ */
 export const AuthPage: React.FC = () => {
-  const { login, register } = useAuth();
-  const [isRegister, setIsRegister] = useState(false);
-  const [fullName, setFullName] = useState('');
+  const { requestOtp, verifyOtp, refreshUser } = useAuth();
+  const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [team, setTeam] = useState('QA Automation Core');
+  const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [microsoftLive, setMicrosoftLive] = useState(false);
+  const [microsoftLoginUrl, setMicrosoftLoginUrl] = useState('');
+  const [emailLive, setEmailLive] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch('/api/public/status');
+        const json = await res.json();
+        if (json?.success && json.data) {
+          const msLive = Boolean(json.data.microsoftLive || json.data.ssoLive);
+          const msUrl = String(json.data.microsoftLoginUrl || json.data.ssoLoginUrl || '');
+          setMicrosoftLive(msLive && Boolean(msUrl));
+          setMicrosoftLoginUrl(msUrl);
+          setEmailLive(Boolean(json.data.emailLive));
+        }
+      } catch {
+        // ignore
+      }
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('microsoft') === 'success' || params.get('sso') === 'success') {
+        await refreshUser();
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      if (params.get('microsoft') === 'error' || params.get('sso') === 'error' || params.get('oauth') === 'error') {
+        setError('Microsoft sign-in did not complete. You can use email and password instead.');
+      }
+    })();
+  }, [refreshUser]);
+
+  const friendlyError = (message?: string | null) => {
+    const raw = (message || '').trim();
+    if (!raw) return 'Something went wrong. Please try again.';
+    const lower = raw.toLowerCase();
+    if (
+      lower.includes('smtp') ||
+      lower.includes('mail') ||
+      lower.includes('verification email') ||
+      lower.includes('could not send') ||
+      lower.includes('not configured')
+    ) {
+      if (microsoftLive) {
+        return 'We could not email a code right now. Try again, or continue with Microsoft below.';
+      }
+      return 'We could not email a verification code right now. Please try again in a moment.';
+    }
+    return raw;
+  };
+
+  const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfo(null);
+    if (password.trim().length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
     setSubmitting(true);
-
     try {
-      if (isRegister) {
-        const res = await register(fullName, email, password, team);
-        if (!res.success) setError(res.message || 'Registration failed');
-      } else {
-        const res = await login(email, password);
-        if (!res.success) setError(res.message || 'Invalid email or password');
+      if (!emailLive) {
+        setError(
+          microsoftLive
+            ? 'Email delivery is not available yet. Use Microsoft below, or try again after mail is configured on the server.'
+            : 'Email delivery is not available yet. Configure outbound mail on the server, then try again.'
+        );
+        return;
       }
+      const res = await requestOtp(email.trim(), undefined, password);
+      if (!res.success) {
+        setError(friendlyError(res.message));
+        return;
+      }
+      setInfo(`We sent a 6-digit code to ${email.trim()}. Enter it below to continue.`);
+      setStep('otp');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleQuickLogin = async (quickEmail: string, quickPass: string) => {
-    setEmail(quickEmail);
-    setPassword(quickPass);
+  const handleVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      const res = await login(quickEmail, quickPass);
-      if (!res.success) setError(res.message || 'Quick login failed');
+      const res = await verifyOtp(email.trim(), code.trim());
+      if (!res.success) setError(friendlyError(res.message || 'Invalid verification code'));
     } finally {
       setSubmitting(false);
     }
@@ -47,36 +111,13 @@ export const AuthPage: React.FC = () => {
     <div className="auth-page-wrapper">
       <div className="auth-page-card">
         <div className="auth-page-brand">
-          <div className="brand-logo-container large">
-            <Code2 size={28} className="brand-icon" />
-          </div>
-          <h1>AutoCase AI</h1>
+          <AutoCaseLogo size={48} dark className="auth-logo-mark" />
+          <h1>
+            Auto<span className="brand-case">Case</span>
+          </h1>
           <p className="auth-page-tagline">
-            AI-Powered Test Automation Generation & Governance Platform
+            Email and password, then a one-time code. New accounts are created after verification.
           </p>
-        </div>
-
-        <div className="auth-tabs-toggle">
-          <button
-            type="button"
-            className={`auth-tab-btn ${!isRegister ? 'active' : ''}`}
-            onClick={() => {
-              setIsRegister(false);
-              setError(null);
-            }}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={`auth-tab-btn ${isRegister ? 'active' : ''}`}
-            onClick={() => {
-              setIsRegister(true);
-              setError(null);
-            }}
-          >
-            Create Account
-          </button>
         </div>
 
         {error && (
@@ -84,105 +125,132 @@ export const AuthPage: React.FC = () => {
             <span>{error}</span>
           </div>
         )}
+        {info && !error && (
+          <div className="auth-info-alert">
+            <span>{info}</span>
+          </div>
+        )}
 
-        <form onSubmit={handleSubmit} className="auth-form">
-          {isRegister && (
-            <>
-              <div className="form-group">
-                <label>Full Name</label>
-                <div className="input-with-icon">
-                  <UserIcon size={18} className="input-icon" />
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Sarah Jenkins"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                  />
-                </div>
+        {step === 'credentials' ? (
+          <form onSubmit={handleRequestCode} className="auth-form">
+            <div className="form-group">
+              <label>Email address</label>
+              <div className="input-with-icon">
+                <Mail size={18} className="input-icon" />
+                <input
+                  type="email"
+                  required
+                  placeholder="you@gmail.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                />
               </div>
+            </div>
 
-              <div className="form-group">
-                <label>Engineering Team</label>
-                <div className="input-with-icon">
-                  <Shield size={18} className="input-icon" />
-                  <input
-                    type="text"
-                    placeholder="e.g. Core Healthcare QA"
-                    value={team}
-                    onChange={(e) => setTeam(e.target.value)}
-                  />
-                </div>
+            <div className="form-group">
+              <label>Password</label>
+              <div className="input-with-icon">
+                <Lock size={18} className="input-icon" />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  placeholder="At least 8 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                />
               </div>
-            </>
+            </div>
+
+            <button type="submit" className="btn-primary auth-submit-btn" disabled={submitting}>
+              <span>{submitting ? 'Sending code…' : 'Continue to verification'}</span>
+              <ArrowRight size={16} />
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleVerify} className="auth-form">
+            <p className="auth-otp-hint">
+              Enter the 6-digit code sent to <strong>{email}</strong>
+            </p>
+            <div className="form-group">
+              <label>Verification code</label>
+              <div className="input-with-icon">
+                <KeyRound size={18} className="input-icon" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  required
+                  maxLength={8}
+                  placeholder="123456"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\s/g, ''))}
+                  autoComplete="one-time-code"
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            <button type="submit" className="btn-primary auth-submit-btn" disabled={submitting}>
+              <span>{submitting ? 'Verifying…' : 'Verify & continue'}</span>
+              <ArrowRight size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="btn-secondary auth-submit-btn"
+              onClick={() => {
+                setStep('credentials');
+                setCode('');
+                setError(null);
+                setInfo(null);
+              }}
+            >
+              <ArrowLeft size={16} />
+              <span>Back</span>
+            </button>
+          </form>
+        )}
+
+        <div className="auth-oauth-block">
+          <div className="quick-login-divider">
+            <span>Or</span>
+          </div>
+          {microsoftLive && microsoftLoginUrl ? (
+            <a className="btn-microsoft-auth" href={microsoftLoginUrl}>
+              <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden>
+                <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+                <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+                <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+                <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+              </svg>
+              Continue with Microsoft
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="btn-microsoft-auth"
+              onClick={() =>
+                setError(
+                  'Microsoft sign-in is allowed, but it is not enabled on this server yet. Use email and password above.'
+                )
+              }
+            >
+              <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden>
+                <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+                <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+                <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+                <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+              </svg>
+              Continue with Microsoft
+            </button>
           )}
-
-          <div className="form-group">
-            <label>Work Email</label>
-            <div className="input-with-icon">
-              <Mail size={18} className="input-icon" />
-              <input
-                type="email"
-                required
-                placeholder="name@company.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label>Password</label>
-            <div className="input-with-icon">
-              <Lock size={18} className="input-icon" />
-              <input
-                type="password"
-                required
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <button type="submit" className="btn-primary auth-submit-btn" disabled={submitting}>
-            <span>{submitting ? 'Authenticating...' : isRegister ? 'Create Account & Sign In' : 'Sign In'}</span>
-            <ArrowRight size={16} />
-          </button>
-        </form>
-
-        <div className="quick-login-divider">
-          <span>One-Click Demo Credentials (from DB)</span>
-        </div>
-
-        <div className="quick-login-buttons">
-          <button
-            type="button"
-            className="quick-login-btn"
-            onClick={() => handleQuickLogin('automation.user@autocase.ai', 'AutoCase@123')}
-          >
-            <CheckCircle2 size={18} className="text-green" />
-            <div>
-              <span className="quick-role">QA Engineer</span>
-              <span className="quick-email">automation.user@autocase.ai</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className="quick-login-btn"
-            onClick={() => handleQuickLogin('admin@autocase.ai', 'Admin@123')}
-          >
-            <Shield size={18} className="text-primary" />
-            <div>
-              <span className="quick-role">Administrator</span>
-              <span className="quick-email">admin@autocase.ai</span>
-            </div>
-          </button>
         </div>
 
         <div className="auth-security-notice">
-          <span>🔒 Protected by Spring Security with JWT HttpOnly Cookie Session</span>
+          <span>Same steps for sign-in and new accounts</span>
         </div>
       </div>
     </div>

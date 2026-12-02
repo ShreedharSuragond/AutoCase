@@ -44,7 +44,7 @@ autocase.jwt.cookie-same-site=Lax
 
 Use the included [Taskfile.yml](file:///C:/Users/shree/Desktop/AutoCase/Taskfile.yml) for rapid operations:
 
-```powershell
+```bash
 # Start PostgreSQL database container
 task db:up
 
@@ -61,19 +61,26 @@ task dev
 task db:down
 ```
 
+Optional: override the JWT signing secret when running the backend:
+
+```bash
+export AUTOCASE_JWT_SECRET="your-long-random-secret"
+```
+
 ---
 
 ## 4. Manual Execution
 
 ### Backend
-```powershell
+```bash
 cd backend
-.\gradlew bootRun
+./gradlew bootRun          # macOS / Linux
+# gradlew.bat bootRun      # Windows
 ```
 * Backend starts at `http://localhost:8080`
 
 ### Frontend
-```powershell
+```bash
 cd frontend
 npm install
 npm run dev

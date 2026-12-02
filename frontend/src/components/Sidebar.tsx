@@ -7,27 +7,58 @@ import {
   History,
   BarChart2,
   Settings,
+  Video,
   ChevronDown,
   ChevronRight,
-  Code2,
+  Shield,
+  Users,
+  ScrollText,
+  Building2,
+  X,
 } from 'lucide-react';
+import { AutoCaseLogo } from './AutoCaseLogo';
 
 interface SidebarProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
   onCreateAutomation: () => void;
+  onClose?: () => void;
+  userName?: string;
+  userTeam?: string;
+  isAdmin?: boolean;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onCreateAutomation }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  currentTab,
+  onSelectTab,
+  onCreateAutomation,
+  onClose,
+  userName = 'User',
+  userTeam = 'Workspace',
+  isAdmin = false,
+}) => {
   const [integrationsOpen, setIntegrationsOpen] = useState(true);
+  const [adminOpen, setAdminOpen] = useState(true);
+  const initials =
+    userName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? '')
+      .join('') || 'AC';
 
   return (
     <aside className="app-sidebar">
       <div className="sidebar-brand">
-        <div className="brand-logo-container">
-          <Code2 size={22} className="brand-icon" />
-        </div>
-        <span className="brand-name">AutoCase AI</span>
+        <AutoCaseLogo size={34} withWordmark />
+        <button
+          type="button"
+          className="sidebar-close-btn"
+          aria-label="Close sidebar"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
       </div>
 
       <nav className="sidebar-nav">
@@ -39,10 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onCre
           <span>Home</span>
         </button>
 
-        <button
-          className="nav-item create-automation-nav"
-          onClick={onCreateAutomation}
-        >
+        <button className="nav-item create-automation-nav" onClick={onCreateAutomation}>
           <PlusCircle size={18} className="nav-icon text-accent" />
           <span>Create Automation</span>
         </button>
@@ -70,6 +98,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onCre
           {integrationsOpen && (
             <div className="nav-subitems">
               <button
+                className={`nav-subitem ${currentTab === 'integrations' ? 'active' : ''}`}
+                onClick={() => onSelectTab('integrations')}
+              >
+                <span>All</span>
+              </button>
+              <button
                 className={`nav-subitem ${currentTab === 'integrations-jira' ? 'active' : ''}`}
                 onClick={() => onSelectTab('integrations-jira')}
               >
@@ -83,9 +117,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onCre
                 <span className="integration-icon gitlab-icon">🦊</span>
                 <span>GitLab</span>
               </button>
+              <button
+                className={`nav-subitem ${currentTab === 'integrations-github' ? 'active' : ''}`}
+                onClick={() => onSelectTab('integrations-github')}
+              >
+                <span className="integration-icon" style={{ color: '#24292f' }}>⌥</span>
+                <span>GitHub</span>
+              </button>
             </div>
           )}
         </div>
+
+        <button
+          className={`nav-item ${currentTab === 'playwright' ? 'active' : ''}`}
+          onClick={() => onSelectTab('playwright')}
+        >
+          <Video size={18} className="nav-icon" />
+          <span>Playwright Recorder</span>
+        </button>
 
         <button
           className={`nav-item ${currentTab === 'history' ? 'active' : ''}`}
@@ -100,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onCre
           onClick={() => onSelectTab('reports')}
         >
           <BarChart2 size={18} className="nav-icon" />
-          <span>Reports</span>
+          <span>My stats</span>
         </button>
 
         <button
@@ -110,14 +159,71 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, onCre
           <Settings size={18} className="nav-icon" />
           <span>Settings</span>
         </button>
+
+        {isAdmin && (
+          <div className="nav-group" style={{ marginTop: 12 }}>
+            <button className="nav-item nav-group-header" onClick={() => setAdminOpen(!adminOpen)}>
+              <div className="nav-item-left">
+                <Shield size={18} className="nav-icon" />
+                <span>Admin</span>
+              </div>
+              {adminOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </button>
+            {adminOpen && (
+              <div className="nav-subitems">
+                <button
+                  className={`nav-subitem ${currentTab === 'admin-overview' ? 'active' : ''}`}
+                  onClick={() => onSelectTab('admin-overview')}
+                >
+                  <Building2 size={14} />
+                  <span>Overview</span>
+                </button>
+                <button
+                  className={`nav-subitem ${currentTab === 'admin-users' ? 'active' : ''}`}
+                  onClick={() => onSelectTab('admin-users')}
+                >
+                  <Users size={14} />
+                  <span>Users</span>
+                </button>
+                <button
+                  className={`nav-subitem ${currentTab === 'admin-roles' ? 'active' : ''}`}
+                  onClick={() => onSelectTab('admin-roles')}
+                >
+                  <span>Roles</span>
+                </button>
+                <button
+                  className={`nav-subitem ${currentTab === 'admin-analytics' ? 'active' : ''}`}
+                  onClick={() => onSelectTab('admin-analytics')}
+                >
+                  <BarChart2 size={14} />
+                  <span>Org Analytics</span>
+                </button>
+                <button
+                  className={`nav-subitem ${currentTab === 'admin-audit' ? 'active' : ''}`}
+                  onClick={() => onSelectTab('admin-audit')}
+                >
+                  <ScrollText size={14} />
+                  <span>Audit Logs</span>
+                </button>
+                <button
+                  className={`nav-subitem ${currentTab === 'admin-settings' ? 'active' : ''}`}
+                  onClick={() => onSelectTab('admin-settings')}
+                >
+                  <Settings size={14} />
+                  <span>System</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </nav>
 
       <div className="sidebar-footer">
         <div className="sidebar-user-pill">
-          <div className="user-avatar-sm">AS</div>
+          <div className="user-avatar-sm">{initials}</div>
           <div className="user-info-sm">
-            <span className="user-name-text">Jaya Sri</span>
-            <span className="user-role-text">Core Workspace</span>
+            <span className="user-name-text">{userName}</span>
+            <span className="user-role-text">{userTeam}</span>
           </div>
         </div>
       </div>

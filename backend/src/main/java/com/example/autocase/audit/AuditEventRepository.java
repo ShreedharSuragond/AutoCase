@@ -9,4 +9,6 @@ import java.util.UUID;
 @Repository
 public interface AuditEventRepository extends JpaRepository<AuditEvent, UUID> {
     List<AuditEvent> findTop20ByOrderByCreatedAtDesc();
+
+    List<AuditEvent> findTop100ByOrderByCreatedAtDesc();
 }

@@ -28,5 +28,6 @@ public class RegisterRequest {
 
     private String team;
 
+    /** Ignored on register — all new users receive ROLE_DEVELOPER_QA. */
     private String role;
 }

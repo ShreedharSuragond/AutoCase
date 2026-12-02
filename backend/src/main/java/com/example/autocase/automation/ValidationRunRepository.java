@@ -10,4 +10,5 @@ import java.util.UUID;
 public interface ValidationRunRepository extends JpaRepository<ValidationRun, UUID> {
     Optional<ValidationRun> findFirstByGenerationRequestIdOrderByCompletedAtDesc(UUID requestId);
     long countByStatusIgnoreCase(String status);
+    long countByGenerationRequestUserIdAndStatusIgnoreCase(UUID userId, String status);
 }
