@@ -45,105 +45,6 @@ function stepFromStatus(status?: string): number {
   }
 }
 
-const featureCode = `@DualRepo @Regression
-Feature: AutoCase dual-repo wizard
-  As a QA engineer
-  I want to analyze the application repo and write tests into a separate automation repo
-  So that product and test code stay cleanly separated
-
-  Background:
-    Given the user is authenticated on AutoCase
-
-  @Smoke @Positive
-  Scenario: Show source A and automation B for selected project
-    When the user selects project "ACWEB"
-    Then the source repo "autocase-web" is shown
-    And the automation repo "autocase-web-automation" is shown
-
-  @Positive
-  Scenario: Analyze latest commit on source repo A
-    Given project "ACWEB" is selected
-    When the user enables Analyze latest commit
-    Then the requirement summary includes the commit sha and changed files
-
-  @Positive
-  Scenario: Deliver MR only to automation repo B
-    Given generation is validated
-    When the user delivers automation
-    Then the merge request URL points to "autocase-web-automation"`;
-
-const pageObjectCode = `package com.autocase.pages;
-
-import org.openqa.selenium.By;
-import org.openqa.selenium.WebDriver;
-
-public class WizardPage {
-    private final WebDriver driver;
-    private final By projectSelect = By.cssSelector("[data-testid='project-select']");
-    private final By analyzeCommit = By.cssSelector("[data-testid='analyze-source-commit']");
-    private final By sourceRepo = By.cssSelector("[data-testid='source-repo']");
-    private final By automationRepo = By.cssSelector("[data-testid='automation-repo']");
-
-    public WizardPage(WebDriver driver) {
-        this.driver = driver;
-    }
-
-    public void selectProject(String key) {
-        driver.findElement(projectSelect).sendKeys(key);
-    }
-
-    public void enableAnalyzeCommit() {
-        driver.findElement(analyzeCommit).click();
-    }
-
-    public boolean reposVisible() {
-        return driver.findElement(sourceRepo).isDisplayed()
-            && driver.findElement(automationRepo).isDisplayed();
-    }
-}`;
-
-const stepDefsCode = `package com.autocase.steps;
-
-import io.cucumber.java.en.Given;
-import io.cucumber.java.en.When;
-import io.cucumber.java.en.Then;
-import com.autocase.pages.WizardPage;
-import static org.junit.jupiter.api.Assertions.*;
-
-public class WizardSteps {
-    private WizardPage page;
-
-    @Given("the user is authenticated on AutoCase")
-    public void openAutoCase() {
-        page = new WizardPage(Hooks.getDriver());
-    }
-
-    @When("the user selects project {string}")
-    public void selectProject(String key) {
-        page.selectProject(key);
-    }
-
-    @Then("the source repo {string} is shown")
-    public void assertSource(String name) {
-        assertTrue(page.reposVisible());
-    }
-
-    @Then("the automation repo {string} is shown")
-    public void assertAutomation(String name) {
-        assertTrue(page.reposVisible());
-    }
-}`;
-
-const fallbackScenarios = [
-  { code: 'TC-01', type: 'Positive', title: 'Show A and B repos', tagClass: 'badge-positive' },
-  { code: 'TC-02', type: 'Negative', title: 'Invalid ticket id validation', tagClass: 'badge-negative' },
-  { code: 'TC-03', type: 'Validation', title: 'Empty required fields', tagClass: 'badge-validation' },
-  { code: 'TC-04', type: 'Functional', title: 'Analyze source commit on A', tagClass: 'badge-positive' },
-  { code: 'TC-05', type: 'Functional', title: 'Code targets automation repo B', tagClass: 'badge-positive' },
-  { code: 'TC-06', type: 'Navigation', title: 'Open generation history', tagClass: 'badge-positive' },
-  { code: 'TC-07', type: 'Functional', title: 'Clear wizard intake fields', tagClass: 'badge-positive' },
-];
-
 async function readApi<T>(res: Response): Promise<{ ok: boolean; data?: T; message?: string }> {
   const text = await res.text();
   if (!text) return { ok: false, message: 'Empty server response' };
@@ -305,14 +206,6 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
     // Only re-run when the modal opens/closes — resume id is captured at open time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
-
-  const invalidateGeneration = () => {
-    if (generation) {
-      setGeneration(null);
-      setIntakeDirty(true);
-      setIsDelivered(false);
-    }
-  };
 
   if (!isOpen) return null;
 
@@ -713,20 +606,6 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
       : activeArtifactTab === 'page'
         ? pageContent
         : stepsContent;
-  const activeFileName =
-    activeArtifactTab === 'feature'
-      ? featureArt?.filePath || 'feature file (not generated yet)'
-      : activeArtifactTab === 'page'
-        ? pageArt?.filePath || 'page object (not generated yet)'
-        : stepsArt?.filePath || 'step definitions (not generated yet)';
-  const validation = generation?.validation;
-  const validationPassed =
-    !!validation &&
-    validation.structurePassed &&
-    validation.syntaxPassed &&
-    validation.locatorChecksPassed &&
-    validation.stepBindingPassed &&
-    generation?.status !== 'VALIDATION_FAILED';
 
   return (
     <div className="modal-backdrop">

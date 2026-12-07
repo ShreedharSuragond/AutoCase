@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackToHome } from './BackToHome';
-import type { Project } from '../types';
+import type { ProjectItem } from '../types';
 
 type RecordedElement = {
   id: string;
@@ -26,7 +26,7 @@ type GenerateResult = {
 };
 
 type PlaywrightRecorderPanelProps = {
-  projects: Project[];
+  projects: ProjectItem[];
   onBackHome?: () => void;
 };
 
@@ -318,7 +318,7 @@ export const PlaywrightRecorderPanel: React.FC<PlaywrightRecorderPanelProps> = (
   return (
     <div className="pw-launch">
       <div className="pw-launch-top">
-        {onBackHome && <BackToHome onClick={onBackHome} />}
+        {onBackHome && <BackToHome onBack={onBackHome} />}
         <div className="pw-launch-heading">
           <p className="eyebrow">Playwright</p>
           <h2>Record in a fullscreen window</h2>
