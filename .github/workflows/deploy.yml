@@ -1,0 +1,175 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+      image_tag:
+        description: Image tag to deploy (default latest)
+        required: false
+        default: latest
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy ${{ github.event.inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve image names
+        id: images
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          TAG="${{ github.event.inputs.image_tag }}"
+          echo "backend=ghcr.io/${OWNER}/autocase-backend:${TAG}" >> "$GITHUB_OUTPUT"
+          echo "frontend=ghcr.io/${OWNER}/autocase-frontend:${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Write deploy bundle
+        env:
+          BACKEND_IMAGE: ${{ steps.images.outputs.backend }}
+          FRONTEND_IMAGE: ${{ steps.images.outputs.frontend }}
+          AUTOCASE_JWT_SECRET: ${{ secrets.AUTOCASE_JWT_SECRET }}
+          AUTOCASE_ADMIN_EMAIL: ${{ secrets.AUTOCASE_ADMIN_EMAIL }}
+          AUTOCASE_AI_API_KEY: ${{ secrets.AUTOCASE_AI_API_KEY }}
+          AUTOCASE_MICROSOFT_CLIENT_ID: ${{ secrets.AUTOCASE_MICROSOFT_CLIENT_ID }}
+          AUTOCASE_MICROSOFT_CLIENT_SECRET: ${{ secrets.AUTOCASE_MICROSOFT_CLIENT_SECRET }}
+          SPRING_MAIL_PASSWORD: ${{ secrets.SPRING_MAIL_PASSWORD }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          PUBLIC_BASE: ${{ vars.AUTOCASE_PUBLIC_BASE_URL }}
+          FRONTEND_BASE: ${{ vars.AUTOCASE_FRONTEND_BASE_URL }}
+          AI_PROVIDER: ${{ vars.AUTOCASE_AI_PROVIDER }}
+          SSO_ENABLED: ${{ vars.AUTOCASE_SSO_ENABLED }}
+        run: |
+          mkdir -p deploy-bundle
+          cat > deploy-bundle/.env <<EOF
+          POSTGRES_DB=autocase
+          POSTGRES_USER=autocase_app
+          POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-autocase}
+          AUTOCASE_JWT_SECRET=${AUTOCASE_JWT_SECRET:-change-me}
+          AUTOCASE_ADMIN_EMAIL=${AUTOCASE_ADMIN_EMAIL:-admin@example.com}
+          AUTOCASE_ADMIN_NAME=AutoCase Admin
+          AUTOCASE_PUBLIC_BASE_URL=${PUBLIC_BASE:-http://localhost:8080}
+          AUTOCASE_FRONTEND_BASE_URL=${FRONTEND_BASE:-http://localhost}
+          AUTOCASE_MAIL_ENABLED=true
+          SPRING_MAIL_HOST=mailpit
+          SPRING_MAIL_PORT=1025
+          SPRING_MAIL_SMTP_AUTH=false
+          SPRING_MAIL_SMTP_STARTTLS=false
+          AUTOCASE_MAIL_FROM=noreply@autocase.local
+          SPRING_MAIL_PASSWORD=${SPRING_MAIL_PASSWORD:-}
+          AUTOCASE_AI_PROVIDER=${AI_PROVIDER:-stub}
+          AUTOCASE_AI_API_KEY=${AUTOCASE_AI_API_KEY:-}
+          AUTOCASE_SSO_ENABLED=${SSO_ENABLED:-false}
+          AUTOCASE_MICROSOFT_CLIENT_ID=${AUTOCASE_MICROSOFT_CLIENT_ID:-}
+          AUTOCASE_MICROSOFT_CLIENT_SECRET=${AUTOCASE_MICROSOFT_CLIENT_SECRET:-}
+          BACKEND_IMAGE=${BACKEND_IMAGE}
+          FRONTEND_IMAGE=${FRONTEND_IMAGE}
+          EOF
+          sed -i 's/^          //' deploy-bundle/.env
+
+          cat > deploy-bundle/compose.yaml <<'EOF'
+          services:
+            db:
+              image: postgres:18-alpine
+              environment:
+                POSTGRES_DB: ${POSTGRES_DB}
+                POSTGRES_USER: ${POSTGRES_USER}
+                POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+              volumes:
+                - autocase-postgres-data:/var/lib/postgresql
+              healthcheck:
+                test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+                interval: 5s
+                timeout: 5s
+                retries: 10
+              networks: [autocase]
+
+            mailpit:
+              image: axllent/mailpit:latest
+              ports:
+                - "8025:8025"
+              networks: [autocase]
+
+            backend:
+              image: ${BACKEND_IMAGE}
+              depends_on:
+                db:
+                  condition: service_healthy
+              env_file: .env
+              environment:
+                SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
+                SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+                SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+              ports:
+                - "8080:8080"
+              networks: [autocase]
+              restart: unless-stopped
+
+            frontend:
+              image: ${FRONTEND_IMAGE}
+              depends_on: [backend]
+              ports:
+                - "80:80"
+              networks: [autocase]
+              restart: unless-stopped
+
+          volumes:
+            autocase-postgres-data:
+
+          networks:
+            autocase:
+              driver: bridge
+          EOF
+          sed -i 's/^          //' deploy-bundle/compose.yaml
+
+      - name: Validate compose
+        run: |
+          docker compose --env-file deploy-bundle/.env -f deploy-bundle/compose.yaml config >/dev/null
+          echo "Deploy compose validated."
+
+      - name: Upload deploy artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: autocase-deploy-${{ github.event.inputs.environment }}
+          path: deploy-bundle/
+
+      - name: Deploy over SSH
+        if: ${{ vars.ENABLE_SSH_DEPLOY == 'true' }}
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          source: "deploy-bundle/*"
+          target: "~/autocase"
+          strip_components: 1
+
+      - name: Restart remote stack
+        if: ${{ vars.ENABLE_SSH_DEPLOY == 'true' }}
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd ~/autocase
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            docker compose --env-file .env pull
+            docker compose --env-file .env up -d
+            docker compose --env-file .env ps

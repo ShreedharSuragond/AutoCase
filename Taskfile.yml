@@ -16,6 +16,11 @@ tasks:
     cmds:
       - docker compose stop db
 
+  mail:up:
+    desc: Start Mailpit (local OTP inbox at http://localhost:8025)
+    cmds:
+      - docker compose --profile mail up -d mailpit
+
   backend:
     desc: Start the Spring Boot backend
     deps: [db:up]
@@ -42,3 +47,28 @@ tasks:
     cmds:
       - task db:up
       - task --parallel backend frontend
+
+  stack:up:
+    desc: Build and run full Docker stack (db + mailpit + backend + frontend)
+    cmds:
+      - docker compose --profile full up -d --build
+      - echo "App http://localhost  |  API http://localhost:8080  |  Mailpit http://localhost:8025"
+
+  stack:down:
+    desc: Stop the full Docker stack
+    cmds:
+      - docker compose --profile full down
+
+  stack:logs:
+    desc: Tail full-stack logs
+    cmds:
+      - docker compose --profile full logs -f --tail=200
+
+  ci:local:
+    desc: Run local CI checks (backend compile + frontend build)
+    cmds:
+      - |
+        set -e
+        cd backend && chmod +x gradlew && ./gradlew classes bootJar -x test --no-daemon
+        cd ../frontend && npm ci && npm run build
+        echo "Local CI checks passed."
