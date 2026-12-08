@@ -17,7 +17,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ analytics, aiMode = 'STU
           <p className="hero-product-label">Test automation platform</p>
           <div className={`hero-ai-chip ${aiLive ? 'live' : ''}`}>
             <span className="hero-ai-dot" />
-            <span>{aiLive ? 'AI connected' : 'AI local mode'} · {aiMode}</span>
+            <span>{aiLive ? 'AI connected (OpenAI)' : 'AI stub mode (no API key)'} · {aiMode}</span>
           </div>
         </div>
 

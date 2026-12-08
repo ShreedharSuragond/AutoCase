@@ -75,8 +75,15 @@ export const TopNav: React.FC<TopNavProps> = ({
       </div>
 
       <div className="topnav-actions">
-        <span className={`ai-status-pill ${aiLive ? 'live' : 'stub'}`}>
-          AI {aiLive ? 'Live' : 'Local'}
+        <span
+          className={`ai-status-pill ${aiLive ? 'live' : 'stub'}`}
+          title={
+            aiLive
+              ? 'OpenAI is configured — wizard uses live model generation'
+              : 'No OpenAI key on this server — wizard uses template STUB cases. Set AUTOCASE_AI_PROVIDER=openai and AUTOCASE_AI_API_KEY.'
+          }
+        >
+          AI {aiLive ? 'Live' : 'Stub'}
         </span>
         <button
           className="icon-btn notification-btn"
