@@ -1,5 +1,6 @@
 package com.example.autocase.upload;
 
+import com.example.autocase.ai.AiGenerationService;
 import com.example.autocase.auth.UserPrincipal;
 import com.example.autocase.common.ApiResponse;
 import lombok.Builder;
@@ -24,6 +25,9 @@ public class UploadController {
     private static final Set<String> ALLOWED = Set.of(
             "screenshot", "video", "existing-tests", "api-doc", "other"
     );
+
+    private final UploadStorageService uploadStorageService;
+    private final AiGenerationService aiGenerationService;
 
     @PostMapping
     public ResponseEntity<ApiResponse<UploadDto>> upload(
@@ -50,16 +54,40 @@ public class UploadController {
             ));
         }
 
-        UploadDto dto = UploadDto.builder()
-                .id(UUID.randomUUID())
-                .fileName(file.getOriginalFilename())
-                .contentType(file.getContentType())
-                .sizeBytes(file.getSize())
-                .category(normalized)
-                .stored(false)
-                .message("Upload accepted (" + normalized + "). Metadata retained for AI context; object storage can be wired later.")
-                .build();
-        return ResponseEntity.ok(ApiResponse.ok(dto, "Upload accepted"));
+        try {
+            UploadStorageService.StoredFile stored = uploadStorageService.store(
+                    file, normalized, principal.getEmail());
+
+            String visionNotes = "";
+            String ct = file.getContentType() != null ? file.getContentType() : "";
+            if ("screenshot".equals(normalized) || ct.startsWith("image/")) {
+                visionNotes = aiGenerationService.describeScreenshot(
+                        file.getBytes(), ct, stored.fileName());
+            }
+
+            String message = "File stored.";
+            if (visionNotes != null && !visionNotes.isBlank()) {
+                message = "File stored. Vision notes attached for generation context.";
+            } else if ("screenshot".equals(normalized)) {
+                message = "File stored. Set AUTOCASE_AI_PROVIDER=openai + API key for screenshot vision.";
+            }
+
+            UploadDto dto = UploadDto.builder()
+                    .id(stored.id())
+                    .fileName(stored.fileName())
+                    .contentType(stored.contentType())
+                    .sizeBytes(stored.sizeBytes())
+                    .category(stored.category())
+                    .stored(true)
+                    .storagePath(stored.absolutePath())
+                    .visionNotes(visionNotes != null && !visionNotes.isBlank() ? visionNotes : null)
+                    .message(message)
+                    .build();
+            return ResponseEntity.ok(ApiResponse.ok(dto, "Upload stored"));
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Upload failed: " + ex.getMessage()));
+        }
     }
 
     @GetMapping("/demo-screenshot")
@@ -79,6 +107,8 @@ public class UploadController {
         private long sizeBytes;
         private String category;
         private boolean stored;
+        private String storagePath;
+        private String visionNotes;
         private String message;
     }
 }

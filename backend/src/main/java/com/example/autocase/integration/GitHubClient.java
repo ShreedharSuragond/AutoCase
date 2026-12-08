@@ -206,6 +206,16 @@ public class GitHubClient {
             List<GitLabClient.FileChange> files,
             GitLabClient.DeliveryTarget target
     ) {
+        return deliver(ticket, commitMessage, files, target, null);
+    }
+
+    public GitLabClient.DeliveryResult deliver(
+            String ticket,
+            String commitMessage,
+            List<GitLabClient.FileChange> files,
+            GitLabClient.DeliveryTarget target,
+            String userAccessToken
+    ) {
         String branch = "ai-generated/" + ticket.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-]", "-") + "-tests";
         String displayRepo = target != null && target.getRepoUrl() != null && !target.getRepoUrl().isBlank()
                 ? target.getRepoUrl()
@@ -214,7 +224,12 @@ public class GitHubClient {
                 ? target.getDefaultBranch()
                 : properties.getGithub().getDefaultBranch();
 
-        if (!isLive()) {
+        String token = resolveToken(userAccessToken);
+        String ownerRepo = resolveOwnerRepo(target);
+        boolean canLive = token != null && !token.isBlank()
+                && ownerRepo != null && !ownerRepo.isBlank();
+
+        if (!canLive) {
             String prBase = displayRepo.replaceAll("\\.git$", "");
             return GitLabClient.DeliveryResult.builder()
                     .live(false)
@@ -224,21 +239,20 @@ public class GitHubClient {
                     .commitMessage(commitMessage)
                     .mergeRequestUrl(prBase + "/pull/8")
                     .targetRepo(displayRepo)
-                    .message("Offline delivery recorded for GitHub automation repo B (set AUTOCASE_GITHUB_* for live push)")
+                    .message("Offline delivery recorded for GitHub automation repo B (connect GitHub PAT in Integrations or set AUTOCASE_GITHUB_*)")
                     .build();
         }
 
         try {
-            String ownerRepo = resolveOwnerRepo(target);
             String api = trimSlash(properties.getGithub().getApiUrl()) + "/repos/" + ownerRepo;
-            String baseSha = fetchRefSha(api, "heads/" + targetBranch);
+            String baseSha = fetchRefSha(api, "heads/" + targetBranch, token);
 
             // Create branch ref
             Map<String, Object> refBody = Map.of(
                     "ref", "refs/heads/" + branch,
                     "sha", baseSha
             );
-            HttpResponse<String> refRes = send(api + "/git/refs", "POST", objectMapper.writeValueAsString(refBody));
+            HttpResponse<String> refRes = sendWithToken(api + "/git/refs", "POST", objectMapper.writeValueAsString(refBody), token);
             if (refRes.statusCode() >= 300 && refRes.statusCode() != 422) {
                 throw new IllegalStateException("GitHub create ref HTTP " + refRes.statusCode() + ": " + refRes.body());
             }
@@ -251,10 +265,11 @@ public class GitHubClient {
                 putBody.put("message", commitMessage);
                 putBody.put("content", contentB64);
                 putBody.put("branch", branch);
-                HttpResponse<String> putRes = send(
+                HttpResponse<String> putRes = sendWithToken(
                         api + "/contents/" + encodePath(path),
                         "PUT",
-                        objectMapper.writeValueAsString(putBody));
+                        objectMapper.writeValueAsString(putBody),
+                        token);
                 if (putRes.statusCode() >= 300) {
                     throw new IllegalStateException("GitHub content put HTTP " + putRes.statusCode() + ": " + putRes.body());
                 }
@@ -269,7 +284,7 @@ public class GitHubClient {
                         "content", contentB64,
                         "branch", branch
                 );
-                send(api + "/contents/" + encodePath(path), "PUT", objectMapper.writeValueAsString(putBody));
+                sendWithToken(api + "/contents/" + encodePath(path), "PUT", objectMapper.writeValueAsString(putBody), token);
             }
 
             Map<String, Object> prBody = Map.of(
@@ -278,7 +293,7 @@ public class GitHubClient {
                     "base", targetBranch,
                     "body", "Created by AutoCase AI for " + ticket + " (automation repo B)"
             );
-            HttpResponse<String> prRes = send(api + "/pulls", "POST", objectMapper.writeValueAsString(prBody));
+            HttpResponse<String> prRes = sendWithToken(api + "/pulls", "POST", objectMapper.writeValueAsString(prBody), token);
             String prUrl;
             String sha = "";
             if (prRes.statusCode() >= 300) {
@@ -406,7 +421,11 @@ public class GitHubClient {
     }
 
     private String fetchRefSha(String api, String ref) throws Exception {
-        HttpResponse<String> res = send(api + "/git/ref/" + ref, "GET", null);
+        return fetchRefSha(api, ref, properties.getGithub().getToken());
+    }
+
+    private String fetchRefSha(String api, String ref, String token) throws Exception {
+        HttpResponse<String> res = sendWithToken(api + "/git/ref/" + ref, "GET", null, token);
         if (res.statusCode() >= 300) {
             throw new IllegalStateException("GitHub ref HTTP " + res.statusCode() + ": " + res.body());
         }

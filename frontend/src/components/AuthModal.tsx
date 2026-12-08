@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { X, Mail, KeyRound, ArrowRight, ArrowLeft, Lock } from 'lucide-react';
 
@@ -12,6 +12,28 @@ export const AuthModal: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [emailLive, setEmailLive] = useState(false);
+  const [microsoftLive, setMicrosoftLive] = useState(false);
+  const [microsoftLoginUrl, setMicrosoftLoginUrl] = useState('');
+
+  useEffect(() => {
+    if (!isAuthModalOpen) return;
+    (async () => {
+      try {
+        const res = await fetch('/api/public/status');
+        const json = await res.json();
+        if (json?.success && json.data) {
+          setEmailLive(Boolean(json.data.emailLive));
+          const msLive = Boolean(json.data.microsoftLive || json.data.ssoLive);
+          const msUrl = String(json.data.microsoftLoginUrl || json.data.ssoLoginUrl || '');
+          setMicrosoftLive(msLive && Boolean(msUrl));
+          setMicrosoftLoginUrl(msUrl);
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
+  }, [isAuthModalOpen]);
 
   if (!isAuthModalOpen) return null;
 
@@ -25,6 +47,14 @@ export const AuthModal: React.FC = () => {
     }
     setSubmitting(true);
     try {
+      if (!emailLive) {
+        setError(
+          microsoftLive
+            ? 'Email delivery is not available yet. Use Microsoft below, or try again after mail is configured.'
+            : 'Email delivery is not available yet. Configure outbound mail on the server, then try again.'
+        );
+        return;
+      }
       const res = await requestOtp(email.trim(), undefined, password);
       if (!res.success) {
         setError(res.message || 'Could not send verification code');
@@ -109,6 +139,16 @@ export const AuthModal: React.FC = () => {
               <span>{submitting ? 'Sending…' : 'Continue to verification'}</span>
               <ArrowRight size={16} />
             </button>
+            {microsoftLive && microsoftLoginUrl && (
+              <>
+                <div className="auth-or-divider">
+                  <span>OR</span>
+                </div>
+                <a className="btn-secondary auth-submit-btn" href={microsoftLoginUrl}>
+                  Continue with Microsoft
+                </a>
+              </>
+            )}
           </form>
         ) : (
           <form onSubmit={handleVerify} className="auth-form">

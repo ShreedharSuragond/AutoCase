@@ -16,7 +16,21 @@ public class AiProperties {
     private int timeoutSeconds = 60;
 
     public boolean isLiveConfigured() {
-        return apiKey != null && !apiKey.isBlank()
+        String key = resolveApiKey();
+        return key != null && !key.isBlank()
                 && ("openai".equalsIgnoreCase(provider) || "live".equalsIgnoreCase(provider));
+    }
+
+    /** Prefer explicit autocase.ai.api-key; fall back to OPENAI_API_KEY if present. */
+    public String resolveApiKey() {
+        if (apiKey != null && !apiKey.isBlank()) {
+            return apiKey.trim();
+        }
+        String env = System.getenv("OPENAI_API_KEY");
+        return env != null ? env.trim() : "";
+    }
+
+    public String getApiKey() {
+        return resolveApiKey();
     }
 }

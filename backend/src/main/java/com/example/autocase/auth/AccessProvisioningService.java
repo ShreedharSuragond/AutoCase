@@ -1,8 +1,6 @@
 package com.example.autocase.auth;
 
-import com.example.autocase.notification.EmailNotificationService;
-import com.example.autocase.notification.Notification;
-import com.example.autocase.notification.NotificationRepository;
+import com.example.autocase.notification.NotificationDispatchService;
 import com.example.autocase.user.Role;
 import com.example.autocase.user.RoleRepository;
 import com.example.autocase.user.User;
@@ -33,8 +31,7 @@ public class AccessProvisioningService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
-    private final NotificationRepository notificationRepository;
-    private final EmailNotificationService emailNotificationService;
+    private final NotificationDispatchService notificationDispatchService;
 
     @Value("${autocase.admin.email:admin@autocase.ai}")
     private String adminEmail;
@@ -115,26 +112,23 @@ public class AccessProvisioningService {
 
         String title = "Access request: " + requester.getFullName();
         String message = requester.getFullName() + " (" + requester.getEmail()
-                + ") requested access to AutoCase. Approve or deny in Admin → Users.";
+                + ") requested access to AutoCase.";
 
         if (admins.isEmpty()) {
             log.warn("No admin users to notify for access request from {}", requester.getEmail());
             return;
         }
 
+        String deepLink = "/?section=admin-users&pendingUserId=" + requester.getId();
         for (User admin : admins) {
-            notificationRepository.save(Notification.builder()
-                    .userEmail(admin.getEmail())
-                    .title(title)
-                    .message(message)
-                    .type("WARNING")
-                    .link("/?section=admin-users")
-                    .isRead(false)
-                    .build());
-            emailNotificationService.sendIfEnabled(
+            notificationDispatchService.notifyUser(
                     admin.getEmail(),
-                    "[AutoCase] Access request from " + requester.getEmail(),
-                    message + "\n\nOpen Admin → Users to approve."
+                    NotificationDispatchService.Channel.SYSTEM,
+                    title,
+                    message + "\n\nUse Approve / Deny on this notification, or open Admin → Users.",
+                    "WARNING",
+                    deepLink,
+                    "[AutoCase] Access request from " + requester.getEmail()
             );
         }
         log.info("Notified {} admin(s) about access request from {}", admins.size(), requester.getEmail());
@@ -151,18 +145,14 @@ public class AccessProvisioningService {
         }
         user.setStatus(STATUS_ACTIVE);
         User saved = userRepository.save(user);
-        notificationRepository.save(Notification.builder()
-                .userEmail(saved.getEmail())
-                .title("Access approved")
-                .message("An administrator approved your AutoCase access. You can use the platform now.")
-                .type("SUCCESS")
-                .link("/")
-                .isRead(false)
-                .build());
-        emailNotificationService.sendIfEnabled(
+        notificationDispatchService.notifyUser(
                 saved.getEmail(),
-                "[AutoCase] Access approved",
-                "Your AutoCase access was approved. Sign in again if your session was waiting."
+                NotificationDispatchService.Channel.SYSTEM,
+                "Access approved",
+                "An administrator approved your AutoCase access. You can use the platform now.",
+                "SUCCESS",
+                "/",
+                "[AutoCase] Access approved"
         );
         return saved;
     }
@@ -173,13 +163,15 @@ public class AccessProvisioningService {
                 .orElseThrow(() -> new IllegalArgumentException("User not found"));
         user.setStatus(STATUS_DENIED);
         User saved = userRepository.save(user);
-        notificationRepository.save(Notification.builder()
-                .userEmail(saved.getEmail())
-                .title("Access denied")
-                .message("An administrator denied your AutoCase access request.")
-                .type("ALERT")
-                .isRead(false)
-                .build());
+        notificationDispatchService.notifyUser(
+                saved.getEmail(),
+                NotificationDispatchService.Channel.SYSTEM,
+                "Access denied",
+                "An administrator denied your AutoCase access request.",
+                "ALERT",
+                null,
+                null
+        );
         return saved;
     }
 

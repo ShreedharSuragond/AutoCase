@@ -6,10 +6,10 @@ import com.example.autocase.audit.AuditEvent;
 import com.example.autocase.audit.AuditEventRepository;
 import com.example.autocase.integration.GitHubClient;
 import com.example.autocase.integration.GitLabClient;
+import com.example.autocase.integration.Integration;
+import com.example.autocase.integration.IntegrationRepository;
 import com.example.autocase.integration.SourceCommitAnalyzer;
-import com.example.autocase.notification.EmailNotificationService;
-import com.example.autocase.notification.Notification;
-import com.example.autocase.notification.NotificationRepository;
+import com.example.autocase.notification.NotificationDispatchService;
 import com.example.autocase.project.Project;
 import com.example.autocase.project.ProjectRepository;
 import com.example.autocase.user.User;
@@ -39,13 +39,13 @@ public class GenerationPipelineService {
     private final ValidationRunRepository validationRunRepository;
     private final GitDeliveryRepository gitDeliveryRepository;
     private final AuditEventRepository auditEventRepository;
-    private final NotificationRepository notificationRepository;
     private final AiGenerationService aiGenerationService;
     private final GitLabClient gitLabClient;
     private final GitHubClient gitHubClient;
     private final SourceCommitAnalyzer sourceCommitAnalyzer;
     private final TestExecutionService testExecutionService;
-    private final EmailNotificationService emailNotificationService;
+    private final NotificationDispatchService notificationDispatchService;
+    private final IntegrationRepository integrationRepository;
 
     @Transactional
     public GenerationDetailDto create(CreateGenerationRequest input, User user) {
@@ -434,9 +434,10 @@ public class GenerationPipelineService {
                 .build();
 
         String provider = project != null ? project.resolveGitProvider() : "GITLAB";
+        String userToken = resolveUserScmToken(user.getEmail(), provider);
         GitLabClient.DeliveryResult result = "GITHUB".equals(provider)
-                ? gitHubClient.deliver(ticket, commitMessage, files, target)
-                : gitLabClient.deliver(ticket, commitMessage, files, target);
+                ? gitHubClient.deliver(ticket, commitMessage, files, target, userToken)
+                : gitLabClient.deliver(ticket, commitMessage, files, target, userToken);
         if ("FAILED".equalsIgnoreCase(result.getStatus())) {
             audit(user.getEmail(), "DELIVER_AUTOMATION_MR", id, result.getMessage());
             throw new IllegalArgumentException(result.getMessage());
@@ -460,25 +461,31 @@ public class GenerationPipelineService {
         String scmLabel = "GITHUB".equals(provider) ? "GitHub" : "GitLab";
         audit(user.getEmail(), "DELIVER_AUTOMATION_MR", id,
                 "Automation pushed to " + scmLabel + " (" + mode + ") " + ticket + " — " + result.getMessage());
-        notificationRepository.save(Notification.builder()
-                .userEmail(user.getEmail())
-                .title(result.isLive()
-                        ? ("GITHUB".equals(provider) ? "PR created on automation repo" : "MR created on automation repo")
-                        : ("Delivery recorded (offline " + scmLabel + ")"))
-                .message(result.getMessage() + " for " + ticket)
-                .type("SUCCESS")
-                .link(delivery.getMergeRequestUrl())
-                .isRead(false)
-                .build());
-
-        emailNotificationService.sendIfEnabled(
+        String title = result.isLive()
+                ? ("GITHUB".equals(provider) ? "PR created on automation repo" : "MR created on automation repo")
+                : ("Delivery recorded (offline " + scmLabel + ")");
+        String msg = "Branch: " + result.getBranchName() + "\nMR: " + result.getMergeRequestUrl() + "\n"
+                + result.getMessage() + " for " + ticket;
+        notificationDispatchService.notifyUser(
                 user.getEmail(),
-                "[AutoCase] Delivery " + mode + " for " + ticket,
-                "Branch: " + result.getBranchName() + "\nMR: " + result.getMergeRequestUrl() + "\n"
-                        + result.getMessage()
+                NotificationDispatchService.Channel.DELIVERY,
+                title,
+                msg,
+                "SUCCESS",
+                delivery.getMergeRequestUrl(),
+                "[AutoCase] Delivery " + mode + " for " + ticket
         );
 
         return toDetail(request);
+    }
+
+    private String resolveUserScmToken(String email, String provider) {
+        String key = "GITHUB".equalsIgnoreCase(provider) ? "GITHUB" : "GITLAB";
+        return integrationRepository.findByUserEmailIgnoreCaseAndProviderIgnoreCase(email, key)
+                .filter(i -> "CONNECTED".equalsIgnoreCase(i.getStatus()))
+                .map(Integration::getAccessToken)
+                .filter(t -> t != null && !t.isBlank())
+                .orElse(null);
     }
 
     private Project resolveProject(CreateGenerationRequest input, User user) {

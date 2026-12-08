@@ -160,6 +160,20 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
           setJiraConnected(Boolean(jira));
           setJiraSiteLabel(jira?.displayName || jira?.siteUrl || null);
           setGitlabConnected(Boolean(gitlab));
+          if (jira && selectedSources.includes('jira') && !cancelled) {
+            // Prefill dropdown with recent issues
+            void (async () => {
+              try {
+                const res = await fetch('/api/integrations/jira/tickets', { credentials: 'include' });
+                const parsed = await readApi<Array<{ id: string; title: string; status?: string }>>(res);
+                if (!cancelled && parsed.ok && parsed.data) {
+                  setJiraSuggestions(parsed.data);
+                }
+              } catch {
+                /* ignore prefetch errors */
+              }
+            })();
+          }
         }
       } catch {
         // ignore
@@ -621,7 +635,13 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
           </div>
           <p className="wizard-subtitle">
             Follow the steps: requirements → repository check → scenarios → code → review and deliver
-            {generation?.aiMode ? ` · AI: ${generation.aiMode}` : ''}
+            {generation?.aiMode
+              ? ` · AI: ${generation.aiMode}${
+                  generation.aiMode === 'STUB'
+                    ? ' (template — set OPENAI key for live cases)'
+                    : ' (live model)'
+                }`
+              : ''}
           </p>
 
           <div className="wizard-stepper-bar">
@@ -705,23 +725,67 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
 
                 {selectedSources.includes('jira') && (
                   <div className="form-group">
-                    <label>Jira Ticket ID</label>
-                    <input
-                      type="text"
-                      className="form-input font-mono"
+                    <label>Jira ticket</label>
+                    <select
+                      className="form-select font-mono"
                       value={jiraTicketId}
+                      disabled={!jiraConnected || stepBusy}
                       onChange={(e) => {
-                        setJiraTicketId(e.target.value);
+                        const id = e.target.value;
+                        setJiraTicketId(id);
                         setIntakeDirty(true);
+                        if (id) void fetchJiraTicket(id);
                       }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void fetchJiraTicket();
+                    >
+                      <option value="">
+                        {jiraSuggestions.length
+                          ? 'Select a Jira issue…'
+                          : jiraConnected
+                            ? 'Load issues to choose…'
+                            : 'Connect Jira first…'}
+                      </option>
+                      {jiraTicketId &&
+                        !jiraSuggestions.some((t) => t.id === jiraTicketId) && (
+                          <option value={jiraTicketId}>{jiraTicketId}</option>
+                        )}
+                      {jiraSuggestions.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.id}
+                          {t.title ? ` — ${t.title.slice(0, 80)}` : ''}
+                          {t.status ? ` (${t.status})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn-secondary-sm"
+                        onClick={() => void searchJiraTickets()}
+                        disabled={!jiraConnected || stepBusy}
+                      >
+                        {stepBusy ? 'Loading…' : 'Refresh issue list'}
+                      </button>
+                      <input
+                        type="text"
+                        className="form-input font-mono"
+                        style={{ flex: 1, minWidth: 140 }}
+                        value={
+                          jiraSuggestions.some((t) => t.id === jiraTicketId) ? '' : jiraTicketId
                         }
-                      }}
-                      placeholder="e.g. PROJ-123"
-                    />
+                        onChange={(e) => {
+                          setJiraTicketId(e.target.value);
+                          setIntakeDirty(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void fetchJiraTicket();
+                          }
+                        }}
+                        placeholder="Or type key e.g. PROJ-123"
+                        disabled={!jiraConnected || stepBusy}
+                      />
+                    </div>
                     <p
                       className="text-muted"
                       style={{
@@ -731,7 +795,7 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
                       }}
                     >
                       {jiraConnected
-                        ? `Connected${jiraSiteLabel ? ` · ${jiraSiteLabel}` : ''}`
+                        ? `Connected${jiraSiteLabel ? ` · ${jiraSiteLabel}` : ''} — pick from the dropdown or type a key`
                         : 'Not connected — Integrations → Jira → Connect with API token (site root only).'}
                     </p>
                   </div>
@@ -892,35 +956,16 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
               </div>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-                {selectedSources.includes('jira') && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn-primary-sm"
-                      onClick={() => void fetchJiraTicket()}
-                      disabled={stepBusy}
-                      title={
-                        jiraConnected
-                          ? 'Load ticket by key'
-                          : 'Connect Jira first — click to see instructions'
-                      }
-                    >
-                      Load Jira ticket
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary-sm"
-                      onClick={() => void searchJiraTickets(jiraTicketId)}
-                      disabled={stepBusy}
-                      title={
-                        jiraConnected
-                          ? 'Search recent issues'
-                          : 'Connect Jira first — click to see instructions'
-                      }
-                    >
-                      Search my issues
-                    </button>
-                  </>
+                {selectedSources.includes('jira') && jiraTicketId && (
+                  <button
+                    type="button"
+                    className="btn-primary-sm"
+                    onClick={() => void fetchJiraTicket()}
+                    disabled={stepBusy || !jiraConnected}
+                    title="Reload selected ticket details"
+                  >
+                    Reload selected ticket
+                  </button>
                 )}
                 {selectedSources.includes('gitlab') && (
                   <button
@@ -982,24 +1027,6 @@ export const AutomationWizardModal: React.FC<AutomationWizardModalProps> = ({
                   </label>
                 )}
               </div>
-
-              {selectedSources.includes('jira') && jiraSuggestions.length > 0 && (
-                <div className="jira-ticket-suggestions" style={{ marginBottom: 12 }}>
-                  {jiraSuggestions.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className="btn-secondary-sm"
-                      style={{ marginRight: 6, marginBottom: 6 }}
-                      onClick={() => void fetchJiraTicket(t.id)}
-                      disabled={stepBusy}
-                    >
-                      <strong>{t.id}</strong>
-                      {t.title ? ` — ${t.title.slice(0, 48)}` : ''}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               <div className="ticket-preview-box">
                 <div className="ticket-preview-header">

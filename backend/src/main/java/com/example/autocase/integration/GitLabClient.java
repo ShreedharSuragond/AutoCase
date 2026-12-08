@@ -325,8 +325,14 @@ public class GitLabClient {
         return userAccessToken != null && !userAccessToken.isBlank();
     }
 
+    private static boolean isGitlabPat(String token) {
+        if (token == null) return false;
+        String t = token.trim().toLowerCase(Locale.ROOT);
+        return t.startsWith("glpat-") || t.startsWith("gldt-") || t.startsWith("glrt-");
+    }
+
     public DeliveryResult deliver(String ticket, String commitMessage, List<FileChange> files) {
-        return deliver(ticket, commitMessage, files, null);
+        return deliver(ticket, commitMessage, files, null, null);
     }
 
     /**
@@ -334,6 +340,16 @@ public class GitLabClient {
      * {@code target} overrides global GitLab project when project-level automation id/URL is set.
      */
     public DeliveryResult deliver(String ticket, String commitMessage, List<FileChange> files, DeliveryTarget target) {
+        return deliver(ticket, commitMessage, files, target, null);
+    }
+
+    public DeliveryResult deliver(
+            String ticket,
+            String commitMessage,
+            List<FileChange> files,
+            DeliveryTarget target,
+            String userAccessToken
+    ) {
         String branch = "ai-generated/" + ticket.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-]", "-") + "-tests";
         String displayRepo = target != null && target.getRepoUrl() != null && !target.getRepoUrl().isBlank()
                 ? target.getRepoUrl()
@@ -342,7 +358,12 @@ public class GitLabClient {
                 ? target.getDefaultBranch()
                 : properties.getGitlab().getDefaultBranch();
 
-        if (!isLive()) {
+        String token = resolveToken(userAccessToken);
+        String projectId = resolveDeliveryProjectId(target);
+        boolean canLive = token != null && !token.isBlank()
+                && projectId != null && !projectId.isBlank();
+
+        if (!canLive) {
             String mrBase = displayRepo.replaceAll("\\.git$", "");
             return DeliveryResult.builder()
                     .live(false)
@@ -352,13 +373,12 @@ public class GitLabClient {
                     .commitMessage(commitMessage)
                     .mergeRequestUrl(mrBase + "/-/merge_requests/12")
                     .targetRepo(displayRepo)
-                    .message("Offline delivery recorded for automation repo B (set AUTOCASE_GITLAB_* for live push)")
+                    .message("Offline delivery recorded for automation repo B (connect GitLab PAT in Integrations or set AUTOCASE_GITLAB_*)")
                     .build();
         }
 
         try {
             IntegrationProperties.Gitlab gl = properties.getGitlab();
-            String projectId = resolveDeliveryProjectId(target);
             String projectPath = URLEncoder.encode(projectId, StandardCharsets.UTF_8);
             String api = trimSlash(gl.getBaseUrl()) + "/api/v4/projects/" + projectPath;
 
@@ -384,12 +404,14 @@ public class GitLabClient {
             commitBody.put("commit_message", commitMessage);
             commitBody.put("actions", actions);
 
+            // PATs use PRIVATE-TOKEN; OAuth access tokens use Bearer.
+            boolean bearer = isUserOauth(userAccessToken) && !isGitlabPat(token);
             HttpResponse<String> commitRes = send(api + "/repository/commits", "POST",
-                    objectMapper.writeValueAsString(commitBody));
+                    objectMapper.writeValueAsString(commitBody), token, bearer);
             if (commitRes.statusCode() >= 300) {
                 commitBody.remove("start_branch");
                 commitRes = send(api + "/repository/commits", "POST",
-                        objectMapper.writeValueAsString(commitBody));
+                        objectMapper.writeValueAsString(commitBody), token, bearer);
             }
             if (commitRes.statusCode() >= 300) {
                 throw new IllegalStateException("GitLab commit failed HTTP " + commitRes.statusCode() + ": " + commitRes.body());
@@ -405,7 +427,7 @@ public class GitLabClient {
                     "remove_source_branch", false
             );
             HttpResponse<String> mrRes = send(api + "/merge_requests", "POST",
-                    objectMapper.writeValueAsString(mrBody));
+                    objectMapper.writeValueAsString(mrBody), token, bearer);
             String mrUrl;
             if (mrRes.statusCode() >= 300) {
                 mrUrl = trimSlash(gl.getBaseUrl()) + "/" + projectId + "/-/merge_requests";

@@ -34,7 +34,6 @@ jobs:
 
       - name: Unit tests
         run: ./gradlew test --no-daemon
-        continue-on-error: true
 
       - name: Boot jar
         run: ./gradlew bootJar --no-daemon -x test

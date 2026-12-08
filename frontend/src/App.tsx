@@ -18,6 +18,7 @@ import { HistoryPanel } from './components/HistoryPanel';
 import { ProjectsPanel } from './components/ProjectsPanel';
 import { PlaywrightRecorderPanel } from './components/PlaywrightRecorderPanel';
 import { PlaywrightRecorderSession } from './components/PlaywrightRecorderSession';
+import { StatsPanel } from './components/StatsPanel';
 import { AutoCaseLogo } from './components/AutoCaseLogo';
 import { HelpGuideModal } from './components/HelpGuideModal';
 import type {
@@ -173,6 +174,62 @@ const ProtectedDashboard: React.FC = () => {
     }
   };
 
+  const resolvePendingUserId = async (
+    pendingUserId?: string,
+    requesterEmail?: string
+  ): Promise<string> => {
+    if (pendingUserId) return pendingUserId;
+    if (!requesterEmail) {
+      throw new Error('Missing user id for this access request. Open Admin → Users.');
+    }
+    const res = await fetch('/api/admin/users', { credentials: 'include' });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success || !Array.isArray(json.data)) {
+      throw new Error(json?.message || 'Could not load users to approve');
+    }
+    const match = (json.data as Array<{ id: string; email?: string; status?: string }>).find(
+      (u) =>
+        u.email?.toLowerCase() === requesterEmail.toLowerCase() &&
+        u.status === 'PENDING_APPROVAL'
+    );
+    if (!match?.id) {
+      throw new Error('No pending user found for that email (maybe already decided).');
+    }
+    return match.id;
+  };
+
+  const handleAccessDecision = async (
+    notificationId: string,
+    decision: 'approve' | 'deny',
+    pendingUserId?: string,
+    requesterEmail?: string
+  ) => {
+    const userId = await resolvePendingUserId(pendingUserId, requesterEmail);
+    const res = await fetch(`/api/admin/users/${userId}/${decision}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: decision === 'approve' ? JSON.stringify({ role: 'ROLE_DEVELOPER_QA' }) : undefined,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.message || `Could not ${decision} access request`);
+    }
+    await handleMarkAsRead(notificationId);
+    // Refresh notifications list so status stays consistent
+    try {
+      const resNotif = await fetch('/api/notifications', { credentials: 'include' });
+      if (resNotif.ok) {
+        const jsonNotif = await resNotif.json();
+        if (jsonNotif.success && Array.isArray(jsonNotif.data)) {
+          setNotifications(jsonNotif.data.map((n: Record<string, unknown>) => normalizeNotification(n)));
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const openWizard = () => {
     setResumeGenerationId(null);
@@ -318,52 +375,12 @@ const ProtectedDashboard: React.FC = () => {
           )}
 
           {currentTab === 'reports' && (
-            <div className="tab-placeholder-view">
-              <button
-                type="button"
-                className="back-to-home-btn"
-                onClick={() => setCurrentTab('home')}
-              >
-                ← Home
-              </button>
-              <h2>My Statistics</h2>
-              <p>
-                Blueprint metrics: generated ≠ validated ≠ executed. Execution stays separate from
-                validation.
-              </p>
-              {analytics ? (
-                <div className="projects-grid-view">
-                  <div className="placeholder-card">
-                    <h3>{analytics.scenariosGenerated}</h3>
-                    <p>Scenarios generated</p>
-                  </div>
-                  <div className="placeholder-card">
-                    <h3>{analytics.codeFilesGenerated}</h3>
-                    <p>Code files generated</p>
-                  </div>
-                  <div className="placeholder-card">
-                    <h3>{analytics.validationPassed}</h3>
-                    <p>Validation passed</p>
-                  </div>
-                  <div className="placeholder-card">
-                    <h3>{analytics.executionNotRun}</h3>
-                    <p>Execution not run</p>
-                  </div>
-                  <div className="placeholder-card">
-                    <h3>{analytics.mergeRequestsDelivered}</h3>
-                    <p>MRs delivered</p>
-                  </div>
-                  <div className="placeholder-card">
-                    <h3>~{analytics.estimatedMinutesSaved}m</h3>
-                    <p>Estimated time saved</p>
-                  </div>
-                </div>
-              ) : (
-                <p>
-                  Across {stats.totalProjects} projects and {stats.testsGenerated} scenarios.
-                </p>
-              )}
-            </div>
+            <StatsPanel
+              analytics={analytics}
+              stats={stats}
+              onBackHome={() => setCurrentTab('home')}
+              onCreateAutomation={openWizard}
+            />
           )}
 
           {currentTab === 'settings' && (
@@ -408,6 +425,8 @@ const ProtectedDashboard: React.FC = () => {
         onClose={() => setIsNotificationDrawerOpen(false)}
         notifications={notifications}
         onMarkAsRead={handleMarkAsRead}
+        onNavigate={(section) => setCurrentTab(section)}
+        onAccessDecision={handleAccessDecision}
       />
     </div>
   );

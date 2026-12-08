@@ -2,6 +2,7 @@ package com.example.autocase.auth;
 
 import com.example.autocase.integration.IntegrationProperties;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -21,6 +22,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Configuration
@@ -34,6 +36,9 @@ public class SecurityConfig {
     private final IntegrationProperties integrationProperties;
     @Lazy
     private final OidcLoginSuccessHandler oidcLoginSuccessHandler;
+
+    @Value("${autocase.frontend-base-url:http://localhost:5173}")
+    private String frontendBaseUrl;
 
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration authConfig) throws Exception {
@@ -72,9 +77,10 @@ public class SecurityConfig {
                 .addFilterAfter(accountAccessFilter, JwtCookieAuthenticationFilter.class);
 
         if (oauthEnabled()) {
+            String fail = trimSlash(frontendBaseUrl) + "/?oauth=error";
             http.oauth2Login(oauth -> oauth
                     .successHandler(oidcLoginSuccessHandler)
-                    .failureUrl("http://localhost:5173/?oauth=error")
+                    .failureUrl(fail)
             );
         }
 
@@ -91,12 +97,18 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of(
+        List<String> origins = new ArrayList<>(List.of(
                 "http://localhost:5173",
                 "http://127.0.0.1:5173",
                 "http://localhost:3000",
-                "http://localhost:8080"
+                "http://localhost:8080",
+                "http://localhost",
+                "https://*.onrender.com"
         ));
+        if (frontendBaseUrl != null && !frontendBaseUrl.isBlank()) {
+            origins.add(trimSlash(frontendBaseUrl));
+        }
+        configuration.setAllowedOriginPatterns(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Accept", "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"));
         configuration.setExposedHeaders(List.of("Set-Cookie"));
@@ -106,5 +118,10 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
+    }
+
+    private static String trimSlash(String url) {
+        if (url == null) return "";
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 }

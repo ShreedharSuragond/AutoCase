@@ -100,8 +100,21 @@ public class IntegrationProperties {
         private String host = "";
         private String username = "";
         private String password = "";
+        /**
+         * Cloud-safe transactional email over HTTPS (preferred on Render/free PaaS where SMTP is blocked).
+         * Values: brevo | resend | (blank = SMTP only)
+         */
+        private String httpProvider = "";
+        /** Brevo API key (xkeysib-...) or Resend key (re_...). Not the SMTP key. */
+        private String httpApiKey = "";
 
-        public boolean isLive() {
+        public boolean isHttpLive() {
+            return enabled
+                    && httpApiKey != null && !httpApiKey.isBlank()
+                    && httpProvider != null && !httpProvider.isBlank();
+        }
+
+        public boolean isSmtpLive() {
             if (!enabled || host == null || host.isBlank()) {
                 return false;
             }
@@ -111,6 +124,10 @@ public class IntegrationProperties {
             }
             return username != null && !username.isBlank()
                     && password != null && !password.isBlank();
+        }
+
+        public boolean isLive() {
+            return isHttpLive() || isSmtpLive();
         }
 
         private static boolean isLocalSmtpHost(String host) {

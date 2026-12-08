@@ -74,7 +74,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onBackHome }) => {
                 ['validationEvents', 'Validation results'],
                 ['deliveryEvents', 'Git delivery / MR created'],
                 ['reviewEvents', 'Review requested / approved'],
-                ['emailEnabled', 'Email channel (deferred — off by default)'],
+                ['emailEnabled', 'Also send matching events by email (requires mail configured)'],
               ] as [keyof Prefs, string][]
             ).map(([key, label]) => (
               <label key={key} className="pref-row">

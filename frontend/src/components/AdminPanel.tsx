@@ -489,26 +489,64 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ section }) => {
   }
 
   if (section === 'admin-settings') {
-    return (
-      <div className="tab-placeholder-view">
-        <h2>System Settings</h2>
-        <div className="placeholder-card">
-          <h3>Live integrations</h3>
-          <p>
-            Production credentials are managed by your deployment environment (SMTP, AI, Microsoft SSO,
-            GitHub/GitLab OAuth). See <code>.env.example</code> for the full list.
-          </p>
-          <p className="text-muted">
-            Users connect Jira with an API token from Integrations. Email OTP requires working SMTP.
-          </p>
-        </div>
-        <div className="placeholder-card" style={{ marginTop: 12 }}>
-          <h3>MVP Framework</h3>
-          <p>Java + Selenium + Cucumber + POM (blueprint recommendation).</p>
-        </div>
-      </div>
-    );
+    return <AdminSystemSettings />;
   }
 
   return null;
+};
+
+const AdminSystemSettings: React.FC = () => {
+  const [status, setStatus] = useState<Record<string, unknown> | null>(null);
+  const [ai, setAi] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [s, a] = await Promise.all([
+          fetch('/api/public/status').then((r) => r.json()),
+          fetch('/api/ai/status', { credentials: 'include' }).then((r) => r.json()),
+        ]);
+        if (s?.success) setStatus(s.data);
+        if (a?.success) setAi(a.data);
+      } catch {
+        /* ignore */
+      }
+    })();
+  }, []);
+
+  const row = (label: string, live: boolean | undefined, detail?: string) => (
+    <div className="placeholder-card" key={label} style={{ marginBottom: 8 }}>
+      <h3 style={{ marginBottom: 4 }}>
+        {label}:{' '}
+        <span style={{ color: live ? '#0a7a4a' : '#9a3412' }}>{live ? 'LIVE' : 'OFF / STUB'}</span>
+      </h3>
+      {detail && <p className="text-muted">{detail}</p>}
+    </div>
+  );
+
+  return (
+    <div className="tab-placeholder-view">
+      <h2>System Settings</h2>
+      <p className="text-muted">Live readiness from this deployment (refresh by reopening this tab).</p>
+      {!status ? (
+        <p>Loading status…</p>
+      ) : (
+        <>
+          {row('Email OTP', Boolean(status.emailLive), 'Use Brevo/Resend HTTPS API on Render (SMTP often blocked).')}
+          {row('Microsoft SSO', Boolean(status.microsoftLive || status.ssoLive))}
+          {row('AI generation', Boolean(ai?.live), `Mode: ${String(ai?.mode || status.aiMode || 'STUB')}`)}
+          {row('GitHub OAuth app', Boolean(status.githubOauthLive))}
+          {row('GitLab OAuth app', Boolean(status.gitlabOauthLive))}
+          {row('Jira OAuth app', Boolean(status.jiraOauthLive))}
+        </>
+      )}
+      <div className="placeholder-card" style={{ marginTop: 12 }}>
+        <h3>How users connect tools</h3>
+        <p>
+          Jira / GitHub / GitLab personal tokens are connected under <strong>Integrations</strong>.
+          Server env vars remain optional for org-wide delivery defaults.
+        </p>
+      </div>
+    </div>
+  );
 };
